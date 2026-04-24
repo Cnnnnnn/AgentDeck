@@ -1,5 +1,11 @@
 import type { PlatformAdapter } from "../contracts/platform-adapter.js";
-import type { ExtensionItem, ExtensionKind, MigrationRequest } from "../types.js";
+import { buildResourceGraph } from "../graph/resource-graph-builder.js";
+import type {
+  ExtensionItem,
+  ExtensionKind,
+  MigrationRequest,
+  ResourceGraph,
+} from "../types.js";
 
 export class PlatformManager {
   constructor(private readonly adapters: PlatformAdapter[]) {}
@@ -28,6 +34,27 @@ export class PlatformManager {
 
   async getResourceStats(id: string) {
     return this.getAdapter(id).getResourceStats();
+  }
+
+  async getResourceGraph(id: string): Promise<ResourceGraph> {
+    const adapter = this.getAdapter(id);
+    const generatedAt = new Date().toISOString();
+    const [platform, skills, mcps, plugins, config] = await Promise.all([
+      adapter.detect(),
+      adapter.listItems("skill"),
+      adapter.listItems("mcp"),
+      adapter.listItems("plugin"),
+      adapter.getConfig(),
+    ]);
+
+    return buildResourceGraph({
+      platform,
+      skills,
+      mcps,
+      plugins,
+      config,
+      generatedAt,
+    });
   }
 
   async buildMigrationPlan(request: MigrationRequest) {
