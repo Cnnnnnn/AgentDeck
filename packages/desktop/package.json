@@ -1,0 +1,31 @@
+{
+  "name": "@ai-platform-manager/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop app for AgentDeck",
+  "author": "AgentDeck Team",
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node18 --format=cjs --outfile=dist/main.cjs --external:electron",
+    "start": "electron dist/main.cjs",
+    "dev": "tsx src/main.ts",
+    "package:mac": "electron-builder --mac dmg zip --publish never",
+    "package:mac:dir": "electron-builder --mac dir --publish never",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@ai-platform-manager/server": "workspace:*",
+    "@fastify/static": "^6.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "electron-builder": "^24.13.3",
+    "esbuild": "^0.25.11",
+    "electron": "^31.7.7",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.1.0"
+  }
+}

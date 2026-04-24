@@ -1,0 +1,15 @@
+{
+  "name": "@ai-platform-manager/desktop-tauri",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "tauri dev --config src-tauri/tauri.conf.json",
+    "build:mac": "tauri build --config src-tauri/tauri.conf.json",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "echo 'typecheck is handled in src-tauri cargo check during build'"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0",
+    "vitest": "^3.1.0"
+  }
+}

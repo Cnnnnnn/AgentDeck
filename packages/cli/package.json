@@ -1,0 +1,26 @@
+{
+  "name": "@ai-platform-manager/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "apm": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:tauri-runtime": "node ./scripts/prepare-tauri-runtime.mjs",
+    "start": "tsx src/index.ts",
+    "test": "pnpm --filter @ai-platform-manager/core build && pnpm --filter @ai-platform-manager/adapters build && vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@ai-platform-manager/adapters": "workspace:*",
+    "@ai-platform-manager/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.1.0"
+  }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "ai-platform-manager-tauri"
+version = "0.1.0"
+description = "Tauri desktop app for AI Platform Manager"
+authors = ["AI Platform Manager Team"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }

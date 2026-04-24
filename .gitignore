@@ -1,0 +1,11 @@
+node_modules
+dist
+release
+target
+.DS_Store
+.omx
+.superpowers
+coverage
+.omx/
+packages/desktop-tauri/src-tauri/runtime/node-runtime
+packages/desktop-tauri/src-tauri/gen
