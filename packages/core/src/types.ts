@@ -22,6 +22,113 @@ export interface PlatformResourceStats {
   plugins: ResourceCount;
 }
 
+export type ResourceNodeKind =
+  | "platform"
+  | "global_scope"
+  | "plugin"
+  | "mcp"
+  | "skill"
+  | "config"
+  | "secret";
+
+export type ResourceEdgeType =
+  | "contains"
+  | "owns"
+  | "requires_config"
+  | "uses_config"
+  | "declares"
+  | "duplicates"
+  | "migrates_with"
+  | "conflicts_with";
+
+export type ResourceEdgeReason =
+  | "platform_inventory"
+  | "path_containment"
+  | "raw_config_ref"
+  | "explicit_owner_mcp"
+  | "config_requirement"
+  | "config_hint"
+  | "name_heuristic"
+  | "duplicate_signature";
+
+export interface ResourceNodeMetadata {
+  installEvidenceCount?: number;
+  configLocationCount?: number;
+  ownerMcp?: string | null;
+  pluginKey?: string | null;
+  configHintCount?: number;
+  valuePreview?: string;
+  valueSource?: string;
+  originFile?: string;
+  isSecret?: boolean;
+  secretType?: string | null;
+}
+
+export interface ResourceNode {
+  id: string;
+  kind: ResourceNodeKind;
+  name: string;
+  platformId: string;
+  source: string;
+  location?: string;
+  enabled?: boolean;
+  status?: PlatformStatus;
+  rawRef?: string;
+  description?: string;
+  configRequirements?: SkillConfigRequirement[];
+  metadata?: ResourceNodeMetadata;
+}
+
+export interface ResourceEdge {
+  id: string;
+  from: string;
+  to: string;
+  type: ResourceEdgeType;
+  confidence: number;
+  reason: ResourceEdgeReason;
+  evidence: string[];
+}
+
+export interface ResourceGraphStats {
+  platformCount: number;
+  pluginCount: number;
+  mcpCount: number;
+  skillCount: number;
+  configCount: number;
+  secretCount: number;
+  unresolvedSkillCount: number;
+  lowConfidenceEdgeCount: number;
+}
+
+export interface ResourceGraphWarning {
+  code:
+    | "unresolved_owner_mcp"
+    | "low_confidence_mapping"
+    | "duplicate_resource"
+    | "secret_raw_value_removed";
+  message: string;
+  nodeIds: string[];
+}
+
+export interface ResourceGraph {
+  platformId: string;
+  generatedAt: string;
+  nodes: ResourceNode[];
+  edges: ResourceEdge[];
+  warnings: ResourceGraphWarning[];
+  stats: ResourceGraphStats;
+}
+
+export interface BuildResourceGraphInput {
+  platform: Platform;
+  skills: ExtensionItem[];
+  mcps: ExtensionItem[];
+  plugins: ExtensionItem[];
+  config: ConfigEntry[];
+  stats?: PlatformResourceStats;
+  generatedAt?: string;
+}
+
 export interface Platform {
   id: string;
   name: string;

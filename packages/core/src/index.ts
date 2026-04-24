@@ -2,6 +2,7 @@ export type {
   ApplyPlan,
   ApplyResult,
   BuildMigrationPlanInput,
+  BuildResourceGraphInput,
   ConfigEntry,
   ConfigRevealRequest,
   ConfigRevealResult,
@@ -14,6 +15,15 @@ export type {
   PlatformResourceStats,
   PlatformStatus,
   ResourceCount,
+  ResourceEdge,
+  ResourceEdgeReason,
+  ResourceEdgeType,
+  ResourceGraph,
+  ResourceGraphStats,
+  ResourceGraphWarning,
+  ResourceNode,
+  ResourceNodeMetadata,
+  ResourceNodeKind,
   SkillConfigRequirement,
 } from "./types.js";
 export type {
