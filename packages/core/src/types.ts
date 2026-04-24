@@ -96,6 +96,12 @@ export interface ResourceGraphStats {
   skillCount: number;
   configCount: number;
   secretCount: number;
+  totalNodeCount: number;
+  totalEdgeCount: number;
+  totalWarningCount: number;
+  duplicateNodeCount: number;
+  duplicateEdgeCount: number;
+  duplicateGroupCount: number;
   unresolvedSkillCount: number;
   lowConfidenceEdgeCount: number;
 }
@@ -126,7 +132,7 @@ export interface BuildResourceGraphInput {
   plugins: ExtensionItem[];
   config: ConfigEntry[];
   stats?: PlatformResourceStats;
-  generatedAt?: string;
+  generatedAt: string;
 }
 
 export interface Platform {
@@ -144,6 +150,7 @@ export interface ExtensionItem {
   name: string;
   description?: string;
   ownerMcp?: string;
+  pluginKey?: string;
   source: string;
   location: string;
   enabled: boolean;
