@@ -90,6 +90,38 @@ pnpm app:package:mac:dir
 pnpm app:package:tauri:mac
 ```
 
+### 3.5 Resource Graph
+
+Resource Graph 会把一个平台视角下的 `platform`、`plugin`、`mcp`、`skill`、`config`、`secret` 节点和它们之间的归属、依赖、引用、重复、迁移关系统一起来，用来支持：
+
+- 迁移闭包：选中一个资源后，能看清楚要一起带走哪些依赖和配置
+- 归属解释：说明某个 Skill / MCP / 插件为什么被分到当前位置
+- 配置要求：提示某个资源还缺哪些配置，或者配置从哪里来
+- 重复识别：帮助发现看起来像重复的资源
+
+使用方式：
+
+```bash
+# 摘要
+pnpm cli graph cursor
+
+# JSON
+pnpm cli graph cursor --json
+
+# 过滤摘要
+pnpm cli graph cursor --kind skill
+```
+
+- HTTP：`GET /platforms/:id/graph`
+- Web：`getResourceGraph(id)`
+- Tauri：`get_resource_graph(platform_id)`
+
+安全边界：
+
+- graph 本身不输出 `valueRaw`
+- CLI 在输出前会再剥离一层 `valueRaw`
+- 明文仍然只走 config reveal：`POST /platforms/:id/config/reveal`、`reveal_config`、`config-reveal`
+
 ## 4. 运行方式（完整）
 
 ### 方式 A：Web（推荐开发）
@@ -168,7 +200,21 @@ pnpm tauri:dev
 - `脱敏管理`：统一管理敏感字段，支持查看明文与复制明文
 3. 右侧检查器可查看当前资源详情与关联配置
 
+Resource Graph 当前作为 CLI/API/Tauri/Web helper 能力提供，后续可用于 UI 中的关系图、迁移闭包提示和归属解释。
+
 ## 7. 验证命令
+
+```bash
+pnpm --filter @ai-platform-manager/core typecheck
+pnpm --filter @ai-platform-manager/server test
+pnpm --filter @ai-platform-manager/cli test
+pnpm --filter @ai-platform-manager/web test
+pnpm --filter @ai-platform-manager/desktop-tauri test
+cargo fmt --check --manifest-path packages/desktop-tauri/src-tauri/Cargo.toml
+cargo check --manifest-path packages/desktop-tauri/src-tauri/Cargo.toml
+```
+
+如果要看更大的集成面，再补跑：
 
 ```bash
 pnpm typecheck
