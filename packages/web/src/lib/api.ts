@@ -12,6 +12,7 @@ import type {
   MigrationRequest,
   MigrationResult,
   Platform,
+  ResourceGraph,
   PlatformResourceStats,
 } from "@ai-platform-manager/core";
 
@@ -181,6 +182,16 @@ export async function getResourceStats(id: string) {
       platform: id,
     },
     `/platforms/${id}/stats`,
+  );
+}
+
+export async function getResourceGraph(id: string) {
+  return invokeOrGetJson<ResourceGraph>(
+    "get_resource_graph",
+    {
+      platformId: id,
+    },
+    `/platforms/${id}/graph`,
   );
 }
 
