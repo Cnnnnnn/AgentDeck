@@ -108,6 +108,9 @@ pnpm cli graph cursor
 # JSON
 pnpm cli graph cursor --json
 
+# JSON（脚本/管道场景，避免 pnpm lifecycle header）
+pnpm --silent cli graph cursor --json
+
 # 过滤摘要
 pnpm cli graph cursor --kind skill
 ```
