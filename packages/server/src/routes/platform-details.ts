@@ -141,6 +141,21 @@ export function registerPlatformDetailsRoutes(
     }
   });
 
+  app.get("/platforms/:id/graph", async (request, reply) => {
+    const params = request.params as { id: string };
+
+    try {
+      return await platformManager.getResourceGraph(params.id);
+    } catch (error) {
+      if (isUnknownPlatformError(error)) {
+        reply.code(404);
+        return { message: error.message };
+      }
+
+      throw error;
+    }
+  });
+
   app.get("/platforms/:id/stats", async (request, reply) => {
     const params = request.params as { id: string };
 
