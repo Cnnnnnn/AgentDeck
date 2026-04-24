@@ -3,6 +3,8 @@ export type {
   ApplyResult,
   BuildMigrationPlanInput,
   ConfigEntry,
+  ConfigRevealRequest,
+  ConfigRevealResult,
   ExtensionItem,
   ExtensionKind,
   MigrationPlan,

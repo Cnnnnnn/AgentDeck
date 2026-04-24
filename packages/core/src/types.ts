@@ -55,6 +55,17 @@ export interface ConfigEntry {
   originFile: string;
 }
 
+export interface ConfigRevealRequest {
+  key: string;
+  originFile: string;
+}
+
+export interface ConfigRevealResult {
+  key: string;
+  originFile: string;
+  valueRaw: string;
+}
+
 export interface ApplyPlan {
   targetPlatform: string;
   operationType: "install_skill" | "install_mcp" | "set_env";

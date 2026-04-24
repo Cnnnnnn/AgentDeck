@@ -8,7 +8,7 @@ import {
   GlobalSkillsAdapter,
   WorkBuddyAdapter,
 } from "@ai-platform-manager/adapters";
-import { PlatformManager, type ExtensionKind } from "@ai-platform-manager/core";
+import { PlatformManager, type ConfigEntry, type ExtensionKind } from "@ai-platform-manager/core";
 
 function buildManager() {
   return new PlatformManager([
@@ -28,6 +28,7 @@ Usage:
   pnpm cli platforms [--json]
   pnpm cli items --platform <id> --kind <skill|mcp|plugin> [--json]
   pnpm cli config --platform <id> [--json]
+  pnpm cli config-reveal --platform <id> --key <key> --origin-file <path> [--json]
   pnpm cli stats --platform <id> [--json]
   pnpm cli migration-plan --source <id> --target <id> --kind <skill|mcp> --item <id> [--json]
   pnpm cli migration-apply --source <id> --target <id> --kind <skill|mcp> --item <id> [--json]
@@ -36,6 +37,7 @@ Examples:
   pnpm cli platforms
   pnpm cli items --platform cursor --kind skill
   pnpm cli config --platform workbuddy --json
+  pnpm cli config-reveal --platform workbuddy --key SEATALK_APP_SECRET --origin-file ~/.workbuddy/.env
   pnpm cli stats --platform codex
   pnpm cli migration-plan --source cursor --target codex --kind skill --item skill-seatalk
 `);
@@ -88,6 +90,17 @@ function fail(message: string): never {
 
 function printJson(value: unknown) {
   console.log(JSON.stringify(value, null, 2));
+}
+
+function sanitizeConfigEntry(entry: ConfigEntry): ConfigEntry {
+  return {
+    key: entry.key,
+    valuePreview: entry.valuePreview,
+    valueSource: entry.valueSource,
+    isSecret: entry.isSecret,
+    secretType: entry.secretType,
+    originFile: entry.originFile,
+  };
 }
 
 async function run() {
@@ -249,13 +262,15 @@ async function run() {
 
   if (command === "config") {
     const entries = await manager.getConfig(platformId);
+    const safeEntries = entries.map(sanitizeConfigEntry);
+
     if (outputJson) {
-      printJson(entries);
+      printJson(safeEntries);
       return;
     }
 
     console.table(
-      entries.map((entry) => ({
+      safeEntries.map((entry) => ({
         key: entry.key,
         preview: entry.valuePreview,
         source: entry.valueSource,
@@ -263,6 +278,46 @@ async function run() {
         originFile: entry.originFile,
       })),
     );
+    return;
+  }
+
+  if (command === "config-reveal") {
+    const key = readOption(args, "--key");
+    const originFile = readOption(args, "--origin-file", "--originFile");
+
+    if (!key) {
+      fail("Missing --key <key>.");
+    }
+
+    if (!originFile) {
+      fail("Missing --origin-file <path>.");
+    }
+
+    const entries = await manager.getConfig(platformId);
+    const entry = entries.find(
+      (candidate) => candidate.key === key && candidate.originFile === originFile,
+    );
+
+    if (!entry) {
+      fail("Config entry not found.");
+    }
+
+    if (!entry.isSecret || !entry.valueRaw) {
+      fail("Config entry has no protected raw value.");
+    }
+
+    const result = {
+      key: entry.key,
+      originFile: entry.originFile,
+      valueRaw: entry.valueRaw,
+    };
+
+    if (outputJson) {
+      printJson(result);
+      return;
+    }
+
+    console.table([result]);
     return;
   }
 

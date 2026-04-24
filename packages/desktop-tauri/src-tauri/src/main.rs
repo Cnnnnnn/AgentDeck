@@ -290,6 +290,27 @@ fn get_config(app: AppHandle, platform: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
+fn reveal_config(
+    app: AppHandle,
+    platform: String,
+    key: String,
+    origin_file: String,
+) -> Result<Value, String> {
+    run_cli_json(
+        &app,
+        &[
+            "config-reveal",
+            "--platform",
+            platform.as_str(),
+            "--key",
+            key.as_str(),
+            "--origin-file",
+            origin_file.as_str(),
+        ],
+    )
+}
+
+#[tauri::command]
 fn get_resource_stats(app: AppHandle, platform: String) -> Result<Value, String> {
     run_cli_json(&app, &["stats", "--platform", platform.as_str()])
 }
@@ -349,6 +370,7 @@ pub fn run() {
             get_platforms,
             get_items,
             get_config,
+            reveal_config,
             get_resource_stats,
             migration_plan,
             migration_apply

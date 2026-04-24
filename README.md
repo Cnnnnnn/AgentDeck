@@ -102,6 +102,7 @@ pnpm dev
 - `web` dev server 会检查 `http://127.0.0.1:3000/health`
 - 若后端未启动，会自动拉起 `@ai-platform-manager/server`
 - 可通过 `VITE_API_BASE` 切换到外部后端
+- 写入和明文 reveal 接口需要前端先从 `/api/session` 获取本地会话 Token；若前端不在默认 `5173` 端口，可用 `AGENTDECK_ALLOWED_ORIGINS=http://localhost:xxxx` 追加允许的 UI Origin
 
 ### 方式 B：独立后端 + 前端
 
@@ -181,3 +182,5 @@ pnpm build
 - 预览文件：`~/.cursor-manager-preview.json`
 - `Claude Code` 安装判定基于 `claude` 可执行命令，避免仅目录存在的误判
 - 环境变量收集支持多来源（shell 配置、`.env`、部分 key-store/json 文件）
+- 本地 HTTP 服务只默认允许 `localhost/127.0.0.1:5173` 作为浏览器 Origin；所有 POST 写入和敏感配置 reveal 还需要 `x-agentdeck-session` 会话头，降低恶意本地网页跨端口触发写入或读取明文的风险
+- 配置列表接口只返回脱敏值；明文仅在用户点击查看或复制时通过受保护的 reveal 接口临时读取

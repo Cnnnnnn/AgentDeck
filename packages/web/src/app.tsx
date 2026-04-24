@@ -18,6 +18,7 @@ import {
   getItems,
   getPlatforms,
   getResourceStats,
+  revealConfigValue,
 } from "./lib/api";
 
 interface SkillGroup {
@@ -1036,7 +1037,8 @@ export function App() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
-  const [revealedSecretEntries, setRevealedSecretEntries] = useState<Record<string, boolean>>({});
+  const [revealedSecretValues, setRevealedSecretValues] = useState<Record<string, string>>({});
+  const [revealingSecretEntries, setRevealingSecretEntries] = useState<Record<string, boolean>>({});
   const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastIdRef = useRef(0);
@@ -1112,7 +1114,8 @@ export function App() {
       setSelectedResourceId(null);
       setDetailsError(errorMessage);
       setDetailsLoading(false);
-      setRevealedSecretEntries({});
+      setRevealedSecretValues({});
+      setRevealingSecretEntries({});
       setCopiedEntryId(null);
       setMigrationItemIds([]);
       setMigrationPlans([]);
@@ -1162,7 +1165,8 @@ export function App() {
           (current) => current ?? nextMcps[0]?.id ?? nextPlugins[0]?.id ?? nextSkills[0]?.id ?? null,
         );
         setMigrationItemIds([]);
-        setRevealedSecretEntries({});
+        setRevealedSecretValues({});
+        setRevealingSecretEntries({});
         setCopiedEntryId(null);
         setMigrationPlans([]);
         setMigrationError(null);
@@ -1333,8 +1337,8 @@ export function App() {
   );
   const revealedSecretCount = useMemo(
     () =>
-      secretEntries.filter((entry) => Boolean(revealedSecretEntries[getConfigEntryId(entry)])).length,
-    [revealedSecretEntries, secretEntries],
+      secretEntries.filter((entry) => revealedSecretValues[getConfigEntryId(entry)] !== undefined).length,
+    [revealedSecretValues, secretEntries],
   );
   const skillRequirementSections = useMemo(
     () => splitSkillRequirements(selectedResource?.configRequirements ?? []),
@@ -1722,23 +1726,69 @@ export function App() {
     }
   };
 
-  const toggleSecretValue = (entry: ConfigEntry) => {
-    if (!entry.isSecret || !entry.valueRaw) {
+  const fetchSecretValue = async (entry: ConfigEntry) => {
+    const entryId = getConfigEntryId(entry);
+
+    if (revealedSecretValues[entryId] !== undefined) {
+      return revealedSecretValues[entryId];
+    }
+
+    if (!selectedPlatformId) {
+      throw new Error("请先选择平台。");
+    }
+
+    setRevealingSecretEntries((current) => ({
+      ...current,
+      [entryId]: true,
+    }));
+
+    try {
+      const result = await revealConfigValue(selectedPlatformId, {
+        key: entry.key,
+        originFile: entry.originFile,
+      });
+
+      setRevealedSecretValues((current) => ({
+        ...current,
+        [entryId]: result.valueRaw,
+      }));
+
+      return result.valueRaw;
+    } finally {
+      setRevealingSecretEntries((current) => {
+        const next = { ...current };
+        delete next[entryId];
+        return next;
+      });
+    }
+  };
+
+  const toggleSecretValue = async (entry: ConfigEntry) => {
+    if (!entry.isSecret) {
       return;
     }
 
     const entryId = getConfigEntryId(entry);
 
-    setRevealedSecretEntries((current) => ({
-      ...current,
-      [entryId]: !current[entryId],
-    }));
+    if (revealedSecretValues[entryId] !== undefined) {
+      setRevealedSecretValues((current) => {
+        const next = { ...current };
+        delete next[entryId];
+        return next;
+      });
+      return;
+    }
+
+    try {
+      await fetchSecretValue(entry);
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "查看明文失败。");
+    }
   };
 
   const copyConfigValue = async (entry: ConfigEntry) => {
-    const text = entry.isSecret ? entry.valueRaw ?? entry.valuePreview : entry.valuePreview;
-
     try {
+      const text = entry.isSecret ? await fetchSecretValue(entry) : entry.valuePreview;
       await copyTextToClipboard(text);
       const entryId = getConfigEntryId(entry);
       setCopiedEntryId(entryId);
@@ -1760,9 +1810,11 @@ export function App() {
 
   const renderConfigValue = (entry: ConfigEntry) => {
     const entryId = getConfigEntryId(entry);
-    const canReveal = entry.isSecret && Boolean(entry.valueRaw);
-    const revealed = canReveal && Boolean(revealedSecretEntries[entryId]);
-    const valueToShow = revealed ? entry.valueRaw ?? entry.valuePreview : entry.valuePreview;
+    const canReveal = entry.isSecret;
+    const revealedValue = revealedSecretValues[entryId];
+    const revealed = canReveal && revealedValue !== undefined;
+    const revealing = Boolean(revealingSecretEntries[entryId]);
+    const valueToShow = revealed ? revealedValue : entry.valuePreview;
 
     return (
       <div className="config-value-wrap">
@@ -1774,9 +1826,10 @@ export function App() {
             <button
               type="button"
               className="config-action-btn"
-              onClick={() => toggleSecretValue(entry)}
+              disabled={revealing}
+              onClick={() => void toggleSecretValue(entry)}
             >
-              {revealed ? "隐藏明文" : "查看明文"}
+              {revealing ? "读取中..." : revealed ? "隐藏明文" : "查看明文"}
             </button>
             {revealed ? (
               <button
@@ -2449,7 +2502,7 @@ export function App() {
                           <button
                             type="button"
                             className="ghost-action-btn"
-                            onClick={() => setRevealedSecretEntries({})}
+                            onClick={() => setRevealedSecretValues({})}
                           >
                             一键隐藏明文
                           </button>
@@ -2480,7 +2533,7 @@ export function App() {
                           <tbody>
                             {secretEntryViews.map((item) => {
                               const entryId = getConfigEntryId(item.entry);
-                              const revealed = Boolean(revealedSecretEntries[entryId]);
+                              const revealed = revealedSecretValues[entryId] !== undefined;
 
                               return (
                                 <tr key={entryId}>

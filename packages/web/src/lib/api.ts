@@ -4,6 +4,8 @@ import type {
   ApplyResult,
   BuildApplyPlanInput,
   ConfigEntry,
+  ConfigRevealRequest,
+  ConfigRevealResult,
   ExtensionItem,
   ExtensionKind,
   MigrationPlan,
@@ -14,14 +16,22 @@ import type {
 } from "@ai-platform-manager/core";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
+const DEFAULT_SESSION_HEADER_NAME = "x-agentdeck-session";
 
 interface ErrorResponseBody {
   message?: unknown;
 }
 
+interface SessionResponseBody {
+  token?: unknown;
+  headerName?: unknown;
+}
+
 interface TauriWindow extends Window {
   __TAURI_INTERNALS__?: unknown;
 }
+
+let sessionPromise: Promise<{ token: string; headerName: string }> | null = null;
 
 function isTauriRuntime() {
   if (typeof window === "undefined") {
@@ -37,17 +47,57 @@ async function getJson<T>(path: string): Promise<T> {
   return handleJsonResponse<T>(response);
 }
 
+async function getSession() {
+  if (!sessionPromise) {
+    sessionPromise = fetch(`${API_BASE}/session`, {
+      cache: "no-store",
+    })
+      .then((response) => handleJsonResponse<SessionResponseBody>(response))
+      .then((body) => {
+        if (typeof body.token !== "string" || body.token.length === 0) {
+          throw new Error("AgentDeck session token is missing.");
+        }
+
+        return {
+          token: body.token,
+          headerName:
+            typeof body.headerName === "string" && body.headerName.length > 0
+              ? body.headerName
+              : DEFAULT_SESSION_HEADER_NAME,
+        };
+      })
+      .catch((error) => {
+        sessionPromise = null;
+        throw error;
+      });
+  }
+
+  return sessionPromise;
+}
+
 async function postJson<TRequest, TResponse>(
   path: string,
   body: TRequest,
 ): Promise<TResponse> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
+  const sendRequest = async () => {
+    const session = await getSession();
+
+    return fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        [session.headerName]: session.token,
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+  let response = await sendRequest();
+
+  if (response.status === 403) {
+    sessionPromise = null;
+    response = await sendRequest();
+  }
 
   return handleJsonResponse<TResponse>(response);
 }
@@ -106,6 +156,21 @@ export async function getConfig(id: string) {
       platform: id,
     },
     `/platforms/${id}/config`,
+  );
+}
+
+export async function revealConfigValue(id: string, input: ConfigRevealRequest) {
+  if (isTauriRuntime()) {
+    return invoke<ConfigRevealResult>("reveal_config", {
+      platform: id,
+      key: input.key,
+      originFile: input.originFile,
+    });
+  }
+
+  return postJson<ConfigRevealRequest, ConfigRevealResult>(
+    `/platforms/${id}/config/reveal`,
+    input,
   );
 }
 
