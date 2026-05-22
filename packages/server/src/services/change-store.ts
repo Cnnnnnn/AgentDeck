@@ -6,6 +6,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -16,6 +17,10 @@ import type { BackupFileRecord, ChangeRecord } from "@ai-platform-manager/core";
 
 interface ChangeStoreOptions {
   rootDir?: string;
+}
+
+interface NodeErrorWithCode extends Error {
+  code?: string;
 }
 
 const DEFAULT_AGENTDECK_DIR = ".agentdeck";
@@ -39,8 +44,38 @@ async function pathExists(filePath: string) {
   try {
     await access(filePath, constants.F_OK);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as NodeErrorWithCode).code === "ENOENT") {
+      return false;
+    }
+
+    throw error;
+  }
+}
+
+function getTempRecordPath(recordPath: string, changeId: string) {
+  const safeChangeId = sanitizePathSegment(changeId);
+  const suffix = randomUUID().slice(0, 8);
+  return join(
+    dirname(recordPath),
+    `.${safeChangeId}.${process.pid}.${suffix}.tmp`,
+  );
+}
+
+async function writeRecordAtomically(
+  recordPath: string,
+  changeId: string,
+  content: string,
+) {
+  const tempPath = getTempRecordPath(recordPath, changeId);
+
+  await writeFile(tempPath, content, "utf8");
+
+  try {
+    await rename(tempPath, recordPath);
+  } catch (error) {
+    await rm(tempPath, { force: true });
+    throw error;
   }
 }
 
@@ -67,10 +102,10 @@ export class ChangeStore {
 
   async writeRecord(record: ChangeRecord): Promise<void> {
     await mkdir(this.changesDir, { recursive: true });
-    await writeFile(
+    await writeRecordAtomically(
       this.getRecordPath(record.id),
+      record.id,
       `${JSON.stringify(record, null, 2)}\n`,
-      "utf8",
     );
   }
 

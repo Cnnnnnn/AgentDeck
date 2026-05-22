@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BackupFileRecord, ChangeRecord } from "@ai-platform-manager/core";
 
@@ -53,6 +53,43 @@ describe("ChangeStore", () => {
     await store.writeRecord(record);
 
     await expect(store.getRecord(record.id)).resolves.toEqual(record);
+  });
+
+  it("writes records through a temp file before replacing the final record", async () => {
+    const mkdirMock = vi.fn().mockResolvedValue(undefined);
+    const renameMock = vi.fn().mockResolvedValue(undefined);
+    const writeFileMock = vi.fn().mockResolvedValue(undefined);
+
+    vi.resetModules();
+    vi.doMock("node:fs/promises", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("node:fs/promises")>()),
+      mkdir: mkdirMock,
+      rename: renameMock,
+      writeFile: writeFileMock,
+    }));
+
+    try {
+      const { ChangeStore: MockedChangeStore } = await import(
+        "./change-store.js"
+      );
+      const store = new MockedChangeStore({ rootDir });
+      const record = createRecord({ id: "atomic-overwrite" });
+      const finalPath = join(rootDir, "changes", "atomic-overwrite.json");
+
+      await store.writeRecord(record);
+
+      expect(writeFileMock).toHaveBeenCalledTimes(1);
+      const [tempPath, content, encoding] = writeFileMock.mock.calls[0] ?? [];
+      expect(typeof tempPath).toBe("string");
+      expect(dirname(tempPath as string)).toBe(dirname(finalPath));
+      expect(tempPath).not.toBe(finalPath);
+      expect(content).toBe(`${JSON.stringify(record, null, 2)}\n`);
+      expect(encoding).toBe("utf8");
+      expect(renameMock).toHaveBeenCalledWith(tempPath, finalPath);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
+    }
   });
 
   it("lists recent change records newest first", async () => {
@@ -108,6 +145,36 @@ describe("ChangeStore", () => {
         existedBefore: false,
       },
     ]);
+  });
+
+  it("propagates non-missing IO errors instead of recording files as missing", async () => {
+    const accessError = Object.assign(new Error("permission denied"), {
+      code: "EACCES",
+    });
+    const accessMock = vi.fn().mockRejectedValue(accessError);
+    const mkdirMock = vi.fn().mockResolvedValue(undefined);
+
+    vi.resetModules();
+    vi.doMock("node:fs/promises", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("node:fs/promises")>()),
+      access: accessMock,
+      mkdir: mkdirMock,
+    }));
+
+    try {
+      const { ChangeStore: MockedChangeStore } = await import(
+        "./change-store.js"
+      );
+      const store = new MockedChangeStore({ rootDir });
+      const blockedPath = join(rootDir, "blocked", "settings.json");
+
+      await expect(
+        store.backupFiles("chg_blocked", [blockedPath]),
+      ).rejects.toBe(accessError);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
+    }
   });
 
   it("adds after hashes for files that exist after changes", async () => {
