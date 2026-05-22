@@ -11,9 +11,11 @@ import {
 import { PlatformManager } from "@ai-platform-manager/core";
 
 import { registerPlatformApplyRoutes } from "./routes/platform-apply.js";
+import { registerChangeRoutes } from "./routes/changes.js";
 import { registerPlatformDetailsRoutes } from "./routes/platform-details.js";
 import { registerPlatformMigrationRoutes } from "./routes/platform-migrations.js";
 import { registerPlatformsRoutes } from "./routes/platforms.js";
+import { ChangeStore } from "./services/change-store.js";
 
 export const SESSION_HEADER_NAME = "x-agentdeck-session";
 
@@ -42,6 +44,7 @@ const platformManager = new PlatformManager([
   new ClaudeCodeAdapter(),
   new WorkBuddyAdapter(),
 ]);
+const changeStore = new ChangeStore();
 
 function registerSessionRoutes(app: FastifyInstance, sessionToken: string) {
   app.get("/session", async (_request, reply) => {
@@ -60,6 +63,7 @@ function registerAllPlatformRoutes(app: FastifyInstance, sessionToken: string) {
   registerPlatformDetailsRoutes(app, platformManager);
   registerPlatformApplyRoutes(app, platformManager);
   registerPlatformMigrationRoutes(app, platformManager);
+  registerChangeRoutes(app, { platformManager, changeStore });
 }
 
 export function buildApp() {
