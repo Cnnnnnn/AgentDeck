@@ -765,24 +765,24 @@ function getIssueSeverityPillClass(severity: DiagnosticIssue["severity"]) {
   }
 }
 
-function getHealthResourceLookupKeys(resourceRef: DiagnosticIssue["resourceRefs"][number]) {
+function getHealthResourceLookupKeys(
+  resourceRef: DiagnosticIssue["resourceRefs"][number],
+  platformId: string,
+) {
   const keys = new Set([
     resourceRef.id,
     `${resourceRef.kind}:${resourceRef.id}`,
-    resourceRef.name,
     `${resourceRef.kind}:${resourceRef.name}`,
   ]);
   const parts = resourceRef.id.split(":");
 
   if (parts[0] === resourceRef.kind && parts.length >= 2) {
     const rawItemRef = parts.slice(1).join(":");
-    keys.add(rawItemRef);
     keys.add(`${resourceRef.kind}:${rawItemRef}`);
 
-    if (parts.length >= 3) {
+    if (parts.length >= 3 && parts[1] === platformId) {
       try {
         const graphRawId = decodeURIComponent(parts.slice(2).join(":"));
-        keys.add(graphRawId);
         keys.add(`${resourceRef.kind}:${graphRawId}`);
       } catch {
         // Keep the original resourceRef id when a non-graph ref contains malformed escapes.
@@ -1712,10 +1712,15 @@ export function App() {
   );
   const healthIssuesByResourceKey = useMemo(() => {
     const next = new Map<string, DiagnosticIssue[]>();
+    const platformId = currentHealthReport?.platformId;
+
+    if (!platformId) {
+      return next;
+    }
 
     for (const issue of currentHealthReport?.issues ?? []) {
       for (const resourceRef of issue.resourceRefs) {
-        for (const key of getHealthResourceLookupKeys(resourceRef)) {
+        for (const key of getHealthResourceLookupKeys(resourceRef, platformId)) {
           const issues = next.get(key) ?? [];
           issues.push(issue);
           next.set(key, issues);
@@ -1787,9 +1792,7 @@ export function App() {
     const resourceKeys = new Set<string>();
     const issues = new Map<string, DiagnosticIssue>();
     const addResourceKeys = (item: ExtensionItem) => {
-      resourceKeys.add(item.id);
       resourceKeys.add(`${item.kind}:${item.id}`);
-      resourceKeys.add(item.name);
       resourceKeys.add(`${item.kind}:${item.name}`);
     };
 
@@ -3240,6 +3243,7 @@ export function App() {
 
                     {migrationError ? <p className="error">{migrationError}</p> : null}
                     {migrationTargetItemsError ? <p className="error">{migrationTargetItemsError}</p> : null}
+                    {healthError ? <p className="error">健康诊断加载失败：{healthError}</p> : null}
                     {selectedMigrationHealthIssues.length > 0 ? (
                       <div className="migration-diagnostic-list">
                         <div className="subsection-heading">相关诊断</div>
@@ -3342,9 +3346,13 @@ export function App() {
                           <span>
                             {healthLoading
                               ? "正在加载诊断..."
-                              : selectedMigrationHealthIssues.length > 0
-                                ? `${selectedMigrationHealthIssues.length} 条相关诊断项`
-                                : "未发现相关阻塞或风险"}
+                              : healthError
+                                ? "诊断加载失败，暂不能判断风险"
+                                : !currentHealthReport
+                                  ? "诊断尚不可用，暂不能判断风险"
+                                  : selectedMigrationHealthIssues.length > 0
+                                    ? `${selectedMigrationHealthIssues.length} 条相关诊断项`
+                                    : "未发现相关阻塞或风险"}
                           </span>
                         </div>
                         <div>
