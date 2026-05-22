@@ -166,6 +166,52 @@ describe("GET /platforms/:id/config", () => {
   });
 });
 
+describe("GET /platforms/:id/snapshot", () => {
+  it("returns a sanitized one-shot platform detail snapshot", async () => {
+    const app = buildDetailsTestApp();
+    const response = await app.inject({
+      method: "GET",
+      url: "/platforms/test/snapshot",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      platform: expect.objectContaining({
+        id: "test",
+        name: "Test",
+      }),
+      skills: TEST_ITEMS_BY_KIND.skill,
+      mcps: TEST_ITEMS_BY_KIND.mcp,
+      plugins: TEST_ITEMS_BY_KIND.plugin,
+      stats: {
+        skills: { enabled: 0, discoverable: 0 },
+        mcps: { enabled: 0, discoverable: 0 },
+        plugins: { enabled: 0, discoverable: 0 },
+      },
+      generatedAt: expect.any(String),
+    });
+    expect(response.json().config).toEqual([
+      {
+        key: "plain.setting",
+        valuePreview: "visible",
+        valueSource: "config",
+        isSecret: false,
+        originFile: "/tmp/settings.json",
+      },
+      {
+        key: "service.apiKey",
+        valuePreview: "sec****key",
+        valueSource: "config",
+        isSecret: true,
+        secretType: "masked",
+        originFile: "/tmp/settings.json",
+      },
+    ]);
+    expect(JSON.stringify(response.json())).not.toContain("secret-api-key");
+    expect(JSON.stringify(response.json())).not.toContain("valueRaw");
+  });
+});
+
 describe("GET /platforms/:id/graph", () => {
   it("returns graph nodes, edges, and stats without exposing raw secret values", async () => {
     const app = buildDetailsTestApp();
@@ -227,6 +273,45 @@ describe("GET /platforms/:id/graph", () => {
     const response = await app.inject({
       method: "GET",
       url: "/platforms/unknown/graph",
+    });
+
+    expect(response.statusCode).toBe(404);
+  });
+});
+
+describe("GET /platforms/:id/health", () => {
+  it("returns sanitized health details without exposing raw secret values", async () => {
+    const app = buildDetailsTestApp();
+    const response = await app.inject({
+      method: "GET",
+      url: "/platforms/test/health",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      platformId: "test",
+      generatedAt: expect.any(String),
+      summary: expect.objectContaining({
+        blockerCount: 0,
+        warningCount: 0,
+        healthyCount: 1,
+      }),
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          severity: "healthy",
+          category: "healthy_dependency",
+        }),
+      ]),
+    });
+    expect(JSON.stringify(response.json())).not.toContain("secret-api-key");
+    expect(JSON.stringify(response.json())).not.toContain("valueRaw");
+  });
+
+  it("returns 404 for unknown health platforms", async () => {
+    const app = buildDetailsTestApp();
+    const response = await app.inject({
+      method: "GET",
+      url: "/platforms/unknown/health",
     });
 
     expect(response.statusCode).toBe(404);

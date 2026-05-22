@@ -1,4 +1,10 @@
-import type { ConfigEntry, ConfigRevealRequest, ExtensionKind, PlatformManager } from "@ai-platform-manager/core";
+import type {
+  ConfigEntry,
+  ConfigRevealRequest,
+  ExtensionKind,
+  PlatformDetailSnapshot,
+  PlatformManager,
+} from "@ai-platform-manager/core";
 import type { FastifyInstance } from "fastify";
 
 const VALID_KINDS: ExtensionKind[] = ["skill", "mcp", "plugin"];
@@ -19,6 +25,13 @@ function sanitizeConfigEntry(entry: ConfigEntry): ConfigEntry {
     isSecret: entry.isSecret,
     secretType: entry.secretType,
     originFile: entry.originFile,
+  };
+}
+
+function sanitizePlatformSnapshot(snapshot: PlatformDetailSnapshot): PlatformDetailSnapshot {
+  return {
+    ...snapshot,
+    config: snapshot.config.map(sanitizeConfigEntry),
   };
 }
 
@@ -80,6 +93,40 @@ export function registerPlatformDetailsRoutes(
       const entries = await platformManager.getConfig(params.id);
 
       return entries.map(sanitizeConfigEntry);
+    } catch (error) {
+      if (isUnknownPlatformError(error)) {
+        reply.code(404);
+
+        return { message: error.message };
+      }
+
+      throw error;
+    }
+  });
+
+  app.get("/platforms/:id/snapshot", async (request, reply) => {
+    const params = request.params as { id: string };
+
+    try {
+      const snapshot = await platformManager.getPlatformSnapshot(params.id);
+
+      return sanitizePlatformSnapshot(snapshot);
+    } catch (error) {
+      if (isUnknownPlatformError(error)) {
+        reply.code(404);
+
+        return { message: error.message };
+      }
+
+      throw error;
+    }
+  });
+
+  app.get("/platforms/:id/health", async (request, reply) => {
+    const params = request.params as { id: string };
+
+    try {
+      return await platformManager.getPlatformHealth(params.id);
     } catch (error) {
       if (isUnknownPlatformError(error)) {
         reply.code(404);

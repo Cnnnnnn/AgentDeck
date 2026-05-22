@@ -190,6 +190,75 @@ describe("PlatformManager", () => {
     );
   });
 
+  it("builds a platform snapshot with inventory, config, and stats in one manager call", async () => {
+    const adapter = createResourceAdapter();
+    const manager = new PlatformManager([adapter]);
+
+    const snapshot = await manager.getPlatformSnapshot("cursor");
+
+    expect(adapter.detect).toHaveBeenCalledTimes(1);
+    expect(adapter.listItems).toHaveBeenCalledWith("skill");
+    expect(adapter.listItems).toHaveBeenCalledWith("mcp");
+    expect(adapter.listItems).toHaveBeenCalledWith("plugin");
+    expect(adapter.getConfig).toHaveBeenCalledTimes(1);
+    expect(adapter.getResourceStats).toHaveBeenCalledTimes(1);
+    expect(snapshot).toMatchObject({
+      platform: DETECTED_PLATFORM,
+      skills: [expect.objectContaining({ id: "amap-search" })],
+      mcps: [expect.objectContaining({ id: "amap" })],
+      plugins: [expect.objectContaining({ id: "maps-plugin" })],
+      stats: BASE_STATS,
+      generatedAt: expect.any(String),
+    });
+  });
+
+  it("builds platform health from snapshot and graph without exposing raw secrets", async () => {
+    const adapter = createResourceAdapter();
+    const manager = new PlatformManager([adapter]);
+    const snapshotSpy = vi.spyOn(manager, "getPlatformSnapshot");
+    const graphSpy = vi.spyOn(manager, "getResourceGraph");
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-24T09:10:11.000Z"));
+
+    try {
+      const report = await manager.getPlatformHealth("cursor");
+
+      expect(snapshotSpy).toHaveBeenCalledWith("cursor");
+      expect(graphSpy).toHaveBeenCalledWith("cursor");
+      expect(report).toMatchObject({
+        platformId: "cursor",
+        generatedAt: "2026-04-24T09:10:11.000Z",
+        summary: expect.objectContaining({
+          blockerCount: 0,
+          warningCount: 0,
+          healthyCount: 1,
+        }),
+      });
+      expect(report.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            severity: "healthy",
+            category: "healthy_dependency",
+            resourceRefs: expect.arrayContaining([
+              expect.objectContaining({
+                id: "skill:amap-search",
+                kind: "skill",
+                name: "amap-search",
+              }),
+            ]),
+          }),
+        ]),
+      );
+
+      const serialized = JSON.stringify(report);
+      expect(serialized).not.toContain("sk-real-secret-1234");
+      expect(serialized).not.toContain("valueRaw");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("builds a migration plan by resolving the source item and target adapter", async () => {
     const sourceAdapter: PlatformAdapter = {
       id: "cursor",

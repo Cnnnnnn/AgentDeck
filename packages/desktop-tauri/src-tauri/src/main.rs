@@ -316,6 +316,16 @@ fn get_resource_stats(app: AppHandle, platform: String) -> Result<Value, String>
 }
 
 #[tauri::command]
+fn get_platform_snapshot(app: AppHandle, platform: String) -> Result<Value, String> {
+    run_cli_json(&app, &["snapshot", "--platform", platform.as_str()])
+}
+
+#[tauri::command]
+fn get_platform_health(app: AppHandle, platform: String) -> Result<Value, String> {
+    run_cli_json(&app, &["health", "--platform", platform.as_str()])
+}
+
+#[tauri::command]
 fn get_resource_graph(app: AppHandle, platform_id: String) -> Result<Value, String> {
     run_cli_json(&app, &["graph", "--platform", platform_id.as_str()])
 }
@@ -377,6 +387,8 @@ pub fn run() {
             get_config,
             reveal_config,
             get_resource_stats,
+            get_platform_snapshot,
+            get_platform_health,
             get_resource_graph,
             migration_plan,
             migration_apply

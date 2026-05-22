@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  HealthReport,
   MigrationPlan,
   MigrationResult,
   Platform,
+  PlatformDetailSnapshot,
   PlatformResourceStats,
   ResourceGraph,
 } from "@ai-platform-manager/core";
@@ -134,11 +136,59 @@ const SANITIZED_GRAPH_FIXTURE = JSON.parse(
   JSON.stringify(GRAPH_FIXTURE, (key, value) => (key === "valueRaw" ? undefined : value)),
 ) as ResourceGraph;
 
+const HEALTH_FIXTURE: HealthReport = {
+  platformId: "cursor",
+  generatedAt: "2026-04-24T10:00:00.000Z",
+  summary: {
+    score: 82,
+    blockerCount: 1,
+    warningCount: 2,
+    suggestionCount: 1,
+    healthyCount: 3,
+  },
+  issues: [
+    {
+      id: "missing_required_config:skill:amap-search:amap_maps_api_key",
+      severity: "blocker",
+      category: "missing_required_config",
+      title: "Missing required config AMAP_MAPS_API_KEY",
+      description: "amap-search requires AMAP_MAPS_API_KEY before it can run correctly.",
+      resourceRefs: [
+        {
+          id: "skill:amap-search",
+          kind: "skill",
+          name: "amap-search",
+          location: "/tmp/cursor/skills/amap-search/SKILL.md",
+        },
+      ],
+      configRefs: [
+        {
+          key: "AMAP_MAPS_API_KEY",
+          originFile: "/tmp/cursor/.env",
+          isSecret: true,
+          valuePreview: "",
+        },
+      ],
+      evidence: ["AMAP_MAPS_API_KEY"],
+      actions: [
+        {
+          type: "copy_env_snippet",
+          label: "Add AMAP_MAPS_API_KEY to config",
+          configKey: "AMAP_MAPS_API_KEY",
+          snippet: "AMAP_MAPS_API_KEY=",
+        },
+      ],
+    },
+  ],
+};
+
 type TestManager = {
   listPlatforms: ReturnType<typeof vi.fn<() => Promise<Platform[]>>>;
   listItems: ReturnType<typeof vi.fn>;
   getConfig: ReturnType<typeof vi.fn>;
   getResourceStats: ReturnType<typeof vi.fn<() => Promise<PlatformResourceStats>>>;
+  getPlatformSnapshot: ReturnType<typeof vi.fn<() => Promise<PlatformDetailSnapshot>>>;
+  getPlatformHealth: ReturnType<typeof vi.fn<() => Promise<HealthReport>>>;
   getResourceGraph: ReturnType<typeof vi.fn<() => Promise<ResourceGraph>>>;
   buildMigrationPlan: ReturnType<typeof vi.fn<() => Promise<MigrationPlan>>>;
   migrate: ReturnType<typeof vi.fn<() => Promise<MigrationResult>>>;
@@ -154,6 +204,46 @@ function createManager(): TestManager {
       mcps: { enabled: 0, discoverable: 0 },
       plugins: { enabled: 0, discoverable: 0 },
     }),
+    getPlatformSnapshot: vi.fn().mockResolvedValue({
+      platform: {
+        id: "cursor",
+        name: "Cursor",
+        status: "installed",
+        installEvidence: ["/Applications/Cursor.app"],
+        configLocations: ["/tmp/cursor/settings.json"],
+        supportedCapabilities: ["skills", "mcps", "plugins", "config"],
+      },
+      skills: [
+        {
+          id: "amap-search",
+          kind: "skill",
+          name: "amap-search",
+          source: "filesystem",
+          location: "/tmp/cursor/skills/amap-search/SKILL.md",
+          enabled: true,
+        },
+      ],
+      mcps: [],
+      plugins: [],
+      config: [
+        {
+          key: "AMAP_MAPS_API_KEY",
+          valuePreview: "sk-****1234",
+          valueRaw: "secret-raw-should-not-leak",
+          valueSource: "env",
+          isSecret: true,
+          secretType: "api_key",
+          originFile: "/tmp/cursor/.env",
+        },
+      ],
+      stats: {
+        skills: { enabled: 1, discoverable: 1 },
+        mcps: { enabled: 0, discoverable: 0 },
+        plugins: { enabled: 0, discoverable: 0 },
+      },
+      generatedAt: "2026-04-24T10:00:00.000Z",
+    }),
+    getPlatformHealth: vi.fn().mockResolvedValue(HEALTH_FIXTURE),
     getResourceGraph: vi.fn().mockResolvedValue(GRAPH_FIXTURE),
     buildMigrationPlan: vi.fn().mockResolvedValue({
       sourcePlatform: "cursor",
@@ -349,5 +439,95 @@ describe("runCli graph command", () => {
       }),
     ).rejects.toThrow("Unknown graph option: --kindd.");
     expect(manager.getResourceGraph).not.toHaveBeenCalled();
+  });
+});
+
+describe("runCli snapshot command", () => {
+  it("prints sanitized one-shot platform snapshot json", async () => {
+    const manager = createManager();
+    const output = createOutput();
+
+    await runCli(["snapshot", "--platform", "cursor", "--json"], {
+      manager,
+      stdout: output.stdout,
+    });
+
+    expect(manager.getPlatformSnapshot).toHaveBeenCalledWith("cursor");
+    expect(output.tables).toHaveLength(0);
+    expect(JSON.parse(output.logs[0] ?? "")).toMatchObject({
+      platform: {
+        id: "cursor",
+        name: "Cursor",
+      },
+      skills: [
+        {
+          id: "amap-search",
+        },
+      ],
+      config: [
+        {
+          key: "AMAP_MAPS_API_KEY",
+          valuePreview: "sk-****1234",
+          isSecret: true,
+        },
+      ],
+      stats: {
+        skills: {
+          enabled: 1,
+          discoverable: 1,
+        },
+      },
+    });
+    expect(output.logs[0]).not.toContain("valueRaw");
+    expect(output.logs[0]).not.toContain("secret-raw-should-not-leak");
+  });
+});
+
+describe("runCli health command", () => {
+  it("prints the full health report as json", async () => {
+    const manager = createManager();
+    const output = createOutput();
+
+    await runCli(["health", "--platform", "cursor", "--json"], {
+      manager,
+      stdout: output.stdout,
+    });
+
+    expect(manager.getPlatformHealth).toHaveBeenCalledWith("cursor");
+    expect(output.tables).toHaveLength(0);
+    expect(JSON.parse(output.logs[0] ?? "")).toEqual(HEALTH_FIXTURE);
+  });
+
+  it("prints a health summary table", async () => {
+    const manager = createManager();
+    const output = createOutput();
+
+    await runCli(["health", "--platform", "cursor"], {
+      manager,
+      stdout: output.stdout,
+    });
+
+    expect(manager.getPlatformHealth).toHaveBeenCalledWith("cursor");
+    expect(output.tables).toEqual([
+      [
+        {
+          platform: "cursor",
+          score: 82,
+          blockers: 1,
+          warnings: 2,
+          suggestions: 1,
+          healthy: 3,
+        },
+      ],
+    ]);
+  });
+
+  it("rejects health command when platform flag has no value", async () => {
+    await expect(
+      runCli(["health", "--platform", "--json"], {
+        manager: createManager(),
+        stdout: createOutput().stdout,
+      }),
+    ).rejects.toThrow("Missing --platform <id>.");
   });
 });

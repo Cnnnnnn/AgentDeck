@@ -13,6 +13,8 @@ import {
   PlatformManager,
   type ConfigEntry,
   type ExtensionKind,
+  type HealthReport,
+  type PlatformDetailSnapshot,
   type ResourceGraph,
   type ResourceNode,
   type ResourceNodeKind,
@@ -34,6 +36,8 @@ type CliManager = Pick<
   | "listItems"
   | "getConfig"
   | "getResourceStats"
+  | "getPlatformSnapshot"
+  | "getPlatformHealth"
   | "getResourceGraph"
   | "buildMigrationPlan"
   | "migrate"
@@ -75,6 +79,8 @@ Usage:
   pnpm cli config --platform <id> [--json]
   pnpm cli config-reveal --platform <id> --key <key> --origin-file <path> [--json]
   pnpm cli stats --platform <id> [--json]
+  pnpm cli snapshot --platform <id> [--json]
+  pnpm cli health --platform <id> [--json]
   pnpm cli migration-plan --source <id> --target <id> --kind <skill|mcp> --item <id> [--json]
   pnpm cli migration-apply --source <id> --target <id> --kind <skill|mcp> --item <id> [--json]
 
@@ -86,6 +92,8 @@ Examples:
   pnpm cli config --platform workbuddy --json
   pnpm cli config-reveal --platform workbuddy --key SEATALK_APP_SECRET --origin-file ~/.workbuddy/.env
   pnpm cli stats --platform codex
+  pnpm cli snapshot --platform cursor --json
+  pnpm cli health --platform cursor
   pnpm cli migration-plan --source cursor --target codex --kind skill --item skill-seatalk
 `);
 }
@@ -98,7 +106,8 @@ function readOption(args: string[], ...names: string[]) {
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index];
     if (token && names.includes(token)) {
-      return args[index + 1];
+      const value = args[index + 1];
+      return value && !value.startsWith("-") ? value : undefined;
     }
   }
 
@@ -173,6 +182,13 @@ function sanitizeConfigEntry(entry: ConfigEntry): ConfigEntry {
     isSecret: entry.isSecret,
     secretType: entry.secretType,
     originFile: entry.originFile,
+  };
+}
+
+function sanitizePlatformSnapshot(snapshot: PlatformDetailSnapshot): PlatformDetailSnapshot {
+  return {
+    ...snapshot,
+    config: snapshot.config.map(sanitizeConfigEntry),
   };
 }
 
@@ -317,6 +333,19 @@ function printGraphSummary(
   }
 
   printGraphWarnings(graph, stdout);
+}
+
+function printHealthSummary(report: HealthReport, stdout: CliOutput) {
+  stdout.table([
+    {
+      platform: report.platformId,
+      score: report.summary.score,
+      blockers: report.summary.blockerCount,
+      warnings: report.summary.warningCount,
+      suggestions: report.summary.suggestionCount,
+      healthy: report.summary.healthyCount,
+    },
+  ]);
 }
 
 export async function runCli(
@@ -582,6 +611,42 @@ export async function runCli(
         plugins: `${stats.plugins.enabled}/${stats.plugins.discoverable}`,
       },
     ]);
+    return;
+  }
+
+  if (command === "snapshot") {
+    const snapshot = sanitizePlatformSnapshot(
+      stripValueRaw(await manager.getPlatformSnapshot(platformId)),
+    );
+
+    if (outputJson) {
+      printJson(snapshot, stdout);
+      return;
+    }
+
+    stdout.table([
+      {
+        platform: snapshot.platform.name,
+        status: snapshot.platform.status,
+        skills: `${snapshot.stats.skills.enabled}/${snapshot.stats.skills.discoverable}`,
+        mcps: `${snapshot.stats.mcps.enabled}/${snapshot.stats.mcps.discoverable}`,
+        plugins: `${snapshot.stats.plugins.enabled}/${snapshot.stats.plugins.discoverable}`,
+        config: snapshot.config.length,
+        generatedAt: snapshot.generatedAt,
+      },
+    ]);
+    return;
+  }
+
+  if (command === "health") {
+    const report = await manager.getPlatformHealth(platformId);
+
+    if (outputJson) {
+      printJson(report, stdout);
+      return;
+    }
+
+    printHealthSummary(report, stdout);
     return;
   }
 
