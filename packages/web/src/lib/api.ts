@@ -8,10 +8,12 @@ import type {
   ConfigRevealResult,
   ExtensionItem,
   ExtensionKind,
+  HealthReport,
   MigrationPlan,
   MigrationRequest,
   MigrationResult,
   Platform,
+  PlatformDetailSnapshot,
   ResourceGraph,
   PlatformResourceStats,
 } from "@ai-platform-manager/core";
@@ -182,6 +184,24 @@ export async function getResourceStats(id: string) {
       platform: id,
     },
     `/platforms/${id}/stats`,
+  );
+}
+
+export async function getPlatformSnapshot(id: string) {
+  return invokeOrGetJson<PlatformDetailSnapshot>(
+    "get_platform_snapshot",
+    {
+      platform: id,
+    },
+    `/platforms/${id}/snapshot`,
+  );
+}
+
+export async function getPlatformHealth(id: string) {
+  return invokeOrGetJson<HealthReport>(
+    "get_platform_health",
+    { platform: id },
+    `/platforms/${id}/health`,
   );
 }
 

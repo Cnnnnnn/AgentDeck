@@ -3,9 +3,11 @@ import type {
   ConfigEntry,
   ExtensionItem,
   ExtensionKind,
+  HealthReport,
   MigrationPlan,
   MigrationRequest,
   Platform,
+  PlatformDetailSnapshot,
   PlatformResourceStats,
   SkillConfigRequirement,
 } from "@ai-platform-manager/core";
@@ -14,10 +16,10 @@ import { PlatformList } from "./components/platform-list";
 import {
   applyMigration,
   buildMigrationPlan,
-  getConfig,
   getItems,
+  getPlatformHealth,
+  getPlatformSnapshot,
   getPlatforms,
-  getResourceStats,
   revealConfigValue,
 } from "./lib/api";
 
@@ -50,10 +52,17 @@ interface SkillManualRequirementSummary {
   sourceByKey: Record<string, "config" | "environment" | "mixed" | null>;
 }
 
-type ViewSection = "plugins" | "mcps" | "skills" | "settings" | "secrets" | "migration";
+interface MigrationTargetItemsSnapshot {
+  skills: ExtensionItem[];
+  mcps: ExtensionItem[];
+  plugins: ExtensionItem[];
+}
+
+type ViewSection = "health" | "plugins" | "mcps" | "skills" | "settings" | "secrets" | "migration";
 type MigrationKind = ExtensionKind;
 
 const RELATED_RESOURCE_PREVIEW_LIMIT = 5;
+const PLATFORM_DETAILS_CACHE_TTL_MS = 15_000;
 
 const EMPTY_MANUAL_REQUIREMENT_SUMMARY: SkillManualRequirementSummary = {
   requirements: [],
@@ -1017,7 +1026,7 @@ export function App() {
   const [platformsLoading, setPlatformsLoading] = useState(true);
   const [platformsError, setPlatformsError] = useState<string | null>(null);
   const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
-  const [currentSection, setCurrentSection] = useState<ViewSection>("skills");
+  const [currentSection, setCurrentSection] = useState<ViewSection>("health");
   const [migrationKind, setMigrationKind] = useState<MigrationKind>("skill");
   const [migrationItemIds, setMigrationItemIds] = useState<string[]>([]);
   const [migrationTargetPlatformId, setMigrationTargetPlatformId] = useState<string | null>(null);
@@ -1034,6 +1043,9 @@ export function App() {
   const [plugins, setPlugins] = useState<ExtensionItem[]>([]);
   const [config, setConfig] = useState<ConfigEntry[]>([]);
   const [resourceStats, setResourceStats] = useState<PlatformResourceStats | null>(null);
+  const [healthReport, setHealthReport] = useState<HealthReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
@@ -1044,6 +1056,83 @@ export function App() {
   const toastIdRef = useRef(0);
   const toastTimeoutRef = useRef<number | null>(null);
   const copiedResetTimeoutRef = useRef<number | null>(null);
+  const platformDetailsCacheRef = useRef(
+    new Map<string, { snapshot: PlatformDetailSnapshot; cachedAt: number }>(),
+  );
+  const healthCacheRef = useRef(new Map<string, { report: HealthReport; cachedAt: number }>());
+  const platformDetailsRequestRef = useRef(new Map<string, Promise<PlatformDetailSnapshot>>());
+  const migrationTargetItemsCacheRef = useRef(
+    new Map<string, { snapshot: MigrationTargetItemsSnapshot; cachedAt: number }>(),
+  );
+
+  const applyPlatformSnapshot = (snapshot: PlatformDetailSnapshot) => {
+    setPlatforms((currentPlatforms) =>
+      currentPlatforms.map((platform) =>
+        platform.id === snapshot.platform.id ? snapshot.platform : platform,
+      ),
+    );
+    setSkills(snapshot.skills);
+    setMcps(snapshot.mcps);
+    setPlugins(snapshot.plugins);
+    setConfig(snapshot.config);
+    setResourceStats(snapshot.stats);
+    setSelectedResourceId(
+      (current) => current ?? snapshot.mcps[0]?.id ?? snapshot.plugins[0]?.id ?? snapshot.skills[0]?.id ?? null,
+    );
+    setMigrationItemIds([]);
+    setRevealedSecretValues({});
+    setRevealingSecretEntries({});
+    setCopiedEntryId(null);
+    setMigrationPlans([]);
+    setMigrationError(null);
+  };
+
+  const getFreshPlatformSnapshot = (platformId: string) => {
+    const cached = platformDetailsCacheRef.current.get(platformId);
+
+    if (!cached) {
+      return null;
+    }
+
+    return Date.now() - cached.cachedAt <= PLATFORM_DETAILS_CACHE_TTL_MS ? cached.snapshot : null;
+  };
+
+  const getFreshHealthReport = (platformId: string) => {
+    const cached = healthCacheRef.current.get(platformId);
+
+    if (!cached) {
+      return null;
+    }
+
+    return Date.now() - cached.cachedAt <= PLATFORM_DETAILS_CACHE_TTL_MS ? cached.report : null;
+  };
+
+  const currentHealthReport =
+    healthReport && healthReport.platformId === selectedPlatformId ? healthReport : null;
+
+  const loadPlatformSnapshot = (platformId: string) => {
+    const inflight = platformDetailsRequestRef.current.get(platformId);
+    if (inflight) {
+      return inflight;
+    }
+
+    const request = getPlatformSnapshot(platformId)
+      .then((snapshot) => {
+        platformDetailsCacheRef.current.set(platformId, {
+          snapshot,
+          cachedAt: Date.now(),
+        });
+
+        return snapshot;
+      })
+      .finally(() => {
+        platformDetailsRequestRef.current.delete(platformId);
+      });
+
+    platformDetailsRequestRef.current.set(platformId, request);
+
+    return request;
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -1111,6 +1200,9 @@ export function App() {
       setPlugins([]);
       setConfig([]);
       setResourceStats(null);
+      setHealthReport(null);
+      setHealthError(null);
+      setHealthLoading(false);
       setSelectedResourceId(null);
       setDetailsError(errorMessage);
       setDetailsLoading(false);
@@ -1141,35 +1233,25 @@ export function App() {
 
     async function loadDetails() {
       try {
+        const cachedSnapshot = getFreshPlatformSnapshot(platformId);
+
+        if (cachedSnapshot) {
+          applyPlatformSnapshot(cachedSnapshot);
+          setDetailsLoading(false);
+          setDetailsError(null);
+          return;
+        }
+
         setDetailsLoading(true);
         setDetailsError(null);
 
-        const [nextSkills, nextMcps, nextPlugins, nextConfig, nextStats] = await Promise.all([
-          getItems(platformId, "skill"),
-          getItems(platformId, "mcp"),
-          getItems(platformId, "plugin"),
-          getConfig(platformId),
-          getResourceStats(platformId),
-        ]);
+        const nextSnapshot = await loadPlatformSnapshot(platformId);
 
         if (cancelled) {
           return;
         }
 
-        setSkills(nextSkills);
-        setMcps(nextMcps);
-        setPlugins(nextPlugins);
-        setConfig(nextConfig);
-        setResourceStats(nextStats);
-        setSelectedResourceId(
-          (current) => current ?? nextMcps[0]?.id ?? nextPlugins[0]?.id ?? nextSkills[0]?.id ?? null,
-        );
-        setMigrationItemIds([]);
-        setRevealedSecretValues({});
-        setRevealingSecretEntries({});
-        setCopiedEntryId(null);
-        setMigrationPlans([]);
-        setMigrationError(null);
+        applyPlatformSnapshot(nextSnapshot);
       } catch (error) {
         if (cancelled) {
           return;
@@ -1189,6 +1271,69 @@ export function App() {
       cancelled = true;
     };
   }, [selectedPlatformId]);
+
+  useEffect(() => {
+    if (!selectedPlatformId) {
+      setHealthReport(null);
+      setHealthError(null);
+      setHealthLoading(false);
+      return;
+    }
+
+    if (currentSection !== "health") {
+      setHealthLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const platformId = selectedPlatformId;
+
+    async function loadHealthReport() {
+      try {
+        const cachedReport = getFreshHealthReport(platformId);
+
+        if (cachedReport) {
+          setHealthReport(cachedReport);
+          setHealthError(null);
+          setHealthLoading(false);
+          return;
+        }
+
+        setHealthReport(null);
+        setHealthLoading(true);
+        setHealthError(null);
+
+        const nextReport = await getPlatformHealth(platformId);
+
+        if (cancelled) {
+          return;
+        }
+
+        healthCacheRef.current.set(platformId, {
+          report: nextReport,
+          cachedAt: Date.now(),
+        });
+        setHealthReport(nextReport);
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
+        setHealthReport(null);
+        setHealthError(error instanceof Error ? error.message : "体检报告加载失败。");
+      } finally {
+        if (!cancelled) {
+          setHealthLoading(false);
+        }
+      }
+    }
+
+    void loadHealthReport();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSection, selectedPlatformId]);
 
   const regularPlatforms = useMemo(
     () => platforms.filter((platform) => platform.id !== GLOBAL_SKILLS_PLATFORM_ID),
@@ -1538,6 +1683,16 @@ export function App() {
     () => {
       const sections: Array<{ id: ViewSection; label: string; meta: string }> = [];
 
+      if (selectedPlatform) {
+        sections.push({
+          id: "health",
+          label: "体检中心",
+          meta: currentHealthReport
+            ? `${currentHealthReport.summary.blockerCount} 阻塞 / ${currentHealthReport.summary.warningCount} 风险`
+            : "配置健康度",
+        });
+      }
+
       if (!selectedPlatform || supportsSkills) {
         sections.push({
           id: "skills",
@@ -1598,6 +1753,7 @@ export function App() {
       platformSettings.length,
       secretEntries.length,
       selectedPlatform,
+      currentHealthReport,
       migrationTargetPlatforms.length,
       mcpOwnedSkillGroups.length,
       supportsConfig,
@@ -1653,6 +1809,11 @@ export function App() {
   }, [migrationTargetPlatforms]);
 
   useEffect(() => {
+    if (currentSection !== "migration") {
+      setMigrationTargetItemsLoading(false);
+      return;
+    }
+
     setMigrationTargetSkills([]);
     setMigrationTargetMcps([]);
     setMigrationTargetPlugins([]);
@@ -1668,6 +1829,24 @@ export function App() {
 
     async function loadTargetItems() {
       try {
+        const cachedDetails = getFreshPlatformSnapshot(target.id);
+        if (cachedDetails) {
+          setMigrationTargetSkills(cachedDetails.skills);
+          setMigrationTargetMcps(cachedDetails.mcps);
+          setMigrationTargetPlugins(cachedDetails.plugins);
+          setMigrationTargetItemsLoading(false);
+          return;
+        }
+
+        const cached = migrationTargetItemsCacheRef.current.get(target.id);
+        if (cached && Date.now() - cached.cachedAt <= PLATFORM_DETAILS_CACHE_TTL_MS) {
+          setMigrationTargetSkills(cached.snapshot.skills);
+          setMigrationTargetMcps(cached.snapshot.mcps);
+          setMigrationTargetPlugins(cached.snapshot.plugins);
+          setMigrationTargetItemsLoading(false);
+          return;
+        }
+
         setMigrationTargetItemsLoading(true);
         const [nextSkills, nextMcps, nextPlugins] = await Promise.all([
           platformSupportsKind(target, "skill") ? getItems(target.id, "skill") : Promise.resolve([]),
@@ -1679,6 +1858,14 @@ export function App() {
           return;
         }
 
+        migrationTargetItemsCacheRef.current.set(target.id, {
+          snapshot: {
+            skills: nextSkills,
+            mcps: nextMcps,
+            plugins: nextPlugins,
+          },
+          cachedAt: Date.now(),
+        });
         setMigrationTargetSkills(nextSkills);
         setMigrationTargetMcps(nextMcps);
         setMigrationTargetPlugins(nextPlugins);
@@ -1700,7 +1887,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedMigrationTarget]);
+  }, [currentSection, selectedMigrationTarget]);
 
   const skillSourceHint = useMemo(() => {
     if (!selectedPlatform?.id) {
@@ -2019,6 +2206,18 @@ export function App() {
       }
 
       setMigrationPlans([]);
+      if (selectedPlatformId) {
+        healthCacheRef.current.delete(selectedPlatformId);
+      }
+      platformDetailsCacheRef.current.delete(selectedMigrationTarget.id);
+      migrationTargetItemsCacheRef.current.delete(selectedMigrationTarget.id);
+      healthCacheRef.current.delete(selectedMigrationTarget.id);
+      setHealthReport((current) =>
+        current &&
+        (current.platformId === selectedPlatformId || current.platformId === selectedMigrationTarget.id)
+          ? null
+          : current,
+      );
       showToast("success", `已迁移 ${successCount} 个资源`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "迁移执行失败。";
@@ -2171,6 +2370,39 @@ export function App() {
               }
             >
               <div className="content-stack">
+                {currentSection === "health" ? (
+                  <section className="content-card">
+                    <div className="card-header">
+                      <div>
+                        <h2 className="card-title">体检中心</h2>
+                        <p className="card-subtitle">Task 4 会补充详细体检视图，这里先接入数据加载与默认入口。</p>
+                      </div>
+                      {healthLoading ? <span className="card-count">加载中...</span> : null}
+                    </div>
+
+                    {healthError ? (
+                      <div className="empty-card compact-empty">
+                        <p>{healthError}</p>
+                      </div>
+                    ) : currentHealthReport ? (
+                      <div className="detail-list">
+                        <div className="detail-item">
+                          <span className="detail-key">阻塞项</span>
+                          <span className="detail-value">{currentHealthReport.summary.blockerCount}</span>
+                        </div>
+                        <div className="detail-item">
+                          <span className="detail-key">风险项</span>
+                          <span className="detail-value">{currentHealthReport.summary.warningCount}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="empty-card compact-empty">
+                        <p>{healthLoading ? "正在加载平台体检报告..." : "暂无体检报告。"}</p>
+                      </div>
+                    )}
+                  </section>
+                ) : null}
+
                 {currentSection === "plugins" ? (
                   <section className="content-card">
                     <div className="card-header">
@@ -2951,7 +3183,9 @@ export function App() {
                 ) : null}
               </div>
 
-              {currentSection !== "secrets" && currentSection !== "migration" ? (
+              {currentSection !== "health" &&
+              currentSection !== "secrets" &&
+              currentSection !== "migration" ? (
                 <aside className="inspector-column">
                   <section className="content-card inspector-card">
                     <div className="card-header">
