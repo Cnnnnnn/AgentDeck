@@ -360,7 +360,6 @@ function findMatchingConfigEntries(
       candidateKey === normalizedKey
       || candidateKey.endsWith(normalizedKey)
       || candidateKey.includes(normalizedKey)
-      || normalizedKey.includes(candidateKey)
     ) {
       matches.push(...entries);
     }

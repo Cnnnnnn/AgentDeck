@@ -242,6 +242,49 @@ describe("MigrationAcceptanceService", () => {
     ]);
   });
 
+  it("does not let a shorter config key satisfy a longer required key", async () => {
+    const snapshot = createSnapshot({
+      skills: [
+        createSkill({
+          configRequirements: [
+            {
+              key: "SEARCH_API_KEY",
+              category: "manual_required",
+            },
+          ],
+        }),
+      ],
+      config: [
+        createConfig("API_KEY", "[masked]", {
+          isSecret: true,
+          originFile: "/tmp/codex/.env",
+        }),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([{ kind: "skill", id: "demo-skill" }]),
+    );
+
+    const configCheck = findCheck(report.checks, "required_config_satisfied");
+    expect(report.status).toBe("warning");
+    expect(configCheck).toMatchObject({
+      status: "warning",
+      remediation: [
+        {
+          type: "copy_env_snippet",
+          label: "Add SEARCH_API_KEY to config",
+          configKey: "SEARCH_API_KEY",
+          snippet: "SEARCH_API_KEY=",
+        },
+      ],
+    });
+    expect(configCheck.evidence).toEqual([
+      "SEARCH_API_KEY missing from target config",
+    ]);
+  });
+
   it("validates HTTP URLs without fetching remote endpoints", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
