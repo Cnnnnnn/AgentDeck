@@ -807,6 +807,10 @@ function getAcceptanceStatusClassName(status: AcceptanceStatus) {
   return classNames[getAcceptanceStatusTone(status)];
 }
 
+function getAcceptanceFallbackLabel() {
+  return "待验收";
+}
+
 function getIssueSeverityLabel(severity: DiagnosticIssue["severity"]) {
   switch (severity) {
     case "blocker":
@@ -1171,6 +1175,7 @@ export function App() {
   const [latestMigrationChange, setLatestMigrationChange] = useState<ChangeRecord | null>(null);
   const [rollbackLoadingId, setRollbackLoadingId] = useState<string | null>(null);
   const [acceptanceRerunChangeId, setAcceptanceRerunChangeId] = useState<string | null>(null);
+  const acceptanceRerunChangeIdRef = useRef<string | null>(null);
   const [skills, setSkills] = useState<ExtensionItem[]>([]);
   const [mcps, setMcps] = useState<ExtensionItem[]>([]);
   const [plugins, setPlugins] = useState<ExtensionItem[]>([]);
@@ -2228,6 +2233,12 @@ export function App() {
   };
 
   const handleRerunAcceptance = async (changeId: string) => {
+    if (acceptanceRerunChangeIdRef.current !== null) {
+      return;
+    }
+
+    acceptanceRerunChangeIdRef.current = changeId;
+
     try {
       setAcceptanceRerunChangeId(changeId);
       setMigrationError(null);
@@ -2246,7 +2257,10 @@ export function App() {
       setMigrationError(message);
       showToast("error", message);
     } finally {
-      setAcceptanceRerunChangeId(null);
+      if (acceptanceRerunChangeIdRef.current === changeId) {
+        acceptanceRerunChangeIdRef.current = null;
+        setAcceptanceRerunChangeId(null);
+      }
     }
   };
 
@@ -3393,6 +3407,19 @@ export function App() {
                             </div>
                             <AcceptanceCheckList report={latestMigrationChange.acceptance} />
                           </div>
+                        ) : latestMigrationChange.status === "completed" ? (
+                          <div className="acceptance-panel">
+                            <div className="acceptance-panel-header">
+                              <div>
+                                <strong>迁移验收</strong>
+                                <span className="muted">尚未生成验收报告</span>
+                              </div>
+                              <span className="status-pill status-plain">{getAcceptanceFallbackLabel()}</span>
+                            </div>
+                            <p className="acceptance-panel-note">
+                              该变更已完成，但还没有本地验收结果。可在最近变更中点击“重新验收”生成验证报告。
+                            </p>
+                          </div>
                         ) : null}
                       </div>
                     ) : null}
@@ -3548,6 +3575,10 @@ export function App() {
                                     >
                                       验收：{getAcceptanceStatusLabel(change.acceptance.status)}
                                     </span>
+                                  ) : change.status === "completed" ? (
+                                    <span className="status-pill status-plain">
+                                      验收：{getAcceptanceFallbackLabel()}
+                                    </span>
                                   ) : null}
                                 </div>
                                 <p className="muted">
@@ -3564,7 +3595,7 @@ export function App() {
                                       type="button"
                                       className="ghost-action-btn"
                                       disabled={
-                                        acceptanceRerunChangeId === change.id || rollbackLoadingId === change.id
+                                        acceptanceRerunChangeId !== null || rollbackLoadingId === change.id
                                       }
                                       onClick={() => void handleRerunAcceptance(change.id)}
                                     >

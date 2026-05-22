@@ -1386,6 +1386,13 @@ a {
   line-height: 1.45;
 }
 
+.acceptance-panel-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .acceptance-evidence-list {
   margin: 8px 0 0;
   padding-left: 18px;
