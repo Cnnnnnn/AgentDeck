@@ -11,6 +11,9 @@
     "start": "electron dist/main.cjs",
     "dev": "tsx src/main.ts",
     "package:mac": "electron-builder --mac dmg zip --publish never",
+    "package:mac:arm64": "electron-builder --mac dmg zip --arm64 --publish never",
+    "package:mac:x64": "electron-builder --mac dmg zip --x64 --publish never",
+    "package:mac:universal": "electron-builder --mac dmg zip --universal --publish never",
     "package:mac:dir": "electron-builder --mac dir --publish never",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"

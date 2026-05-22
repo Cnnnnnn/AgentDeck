@@ -88,7 +88,20 @@ pnpm app:package:mac:dir
 
 # Tauri 打包（app + dmg）
 pnpm app:package:tauri:mac
+
+# Electron 指定架构打包
+pnpm app:package:mac:arm64
+pnpm app:package:mac:x64
+pnpm app:package:mac:universal
+
+# Tauri 指定架构打包
+pnpm app:package:tauri:mac:arm64
+pnpm app:package:tauri:mac:x64
 ```
+
+在 Apple Silicon 机器上直接执行默认 macOS 打包命令时，产物通常是当前机器架构（`arm64`）。
+如果要给 Intel Mac 分发，请使用 `x64` 脚本；如果希望 Electron 一个包同时覆盖 Intel + Apple Silicon，可以使用 `app:package:mac:universal`。
+Tauri 的 `x64` 构建需要本机 Rust 安装 `x86_64-apple-darwin` target（可用 `rustup target add x86_64-apple-darwin`）。
 
 ### 3.5 Resource Graph
 
@@ -156,9 +169,13 @@ pnpm cli items --platform cursor --kind skill
 pnpm cli items --platform codex --kind mcp
 pnpm cli config --platform workbuddy --json
 pnpm cli stats --platform cursor
+pnpm cli snapshot --platform cursor --json
+pnpm cli health --platform cursor --json
 ```
 
 适合自动化脚本、终端巡检和快速核对数据。
+`snapshot` 会一次性返回平台详情、Skill、MCP、插件、脱敏配置和统计信息，桌面端切换平台也优先使用该快照以减少重复扫描。
+`health` 会基于平台 snapshot 和 Resource Graph 生成体检报告，输出阻塞问题、风险问题、优化建议和健康项。该命令不输出 `valueRaw`，只提供脱敏配置预览和安全操作建议。
 
 ### 方式 D：Electron 桌面端
 
@@ -197,13 +214,16 @@ pnpm tauri:dev
 
 1. 左侧选择平台（Cursor/Codex/Claude Code/WorkBuddy/Global Skills）
 2. 菜单切换查看：
+- `体检中心`：默认入口，展示健康分、阻塞问题、风险问题、优化建议和健康项，并提供跳转资源、复制配置片段、打开迁移预览等安全动作
+- `资源图谱`：聚焦展示平台、插件、MCP、Skill 和配置之间的关系，解释归属 reason 和 confidence
 - `技能`：按 MCP 分组展示技能、来源、功能简介、手工必配状态
 - `MCP 服务器`：查看已启用 MCP 及配置引用
 - `平台设置`：查看平台级配置与配置路径
 - `脱敏管理`：统一管理敏感字段，支持查看明文与复制明文
+- `迁移接入`：支持多选 Skill/MCP/插件子资源迁移，展示目标已有状态、依赖闭包和相关健康诊断
 3. 右侧检查器可查看当前资源详情与关联配置
 
-Resource Graph 当前作为 CLI/API/Tauri/Web helper 能力提供，后续可用于 UI 中的关系图、迁移闭包提示和归属解释。
+Resource Graph 同时作为 CLI/API/Tauri/Web 能力提供，UI 中的 `资源图谱` 和迁移闭包提示都基于这套关系数据。
 
 ## 7. 验证命令
 
@@ -213,6 +233,7 @@ pnpm --filter @ai-platform-manager/server test
 pnpm --filter @ai-platform-manager/cli test
 pnpm --filter @ai-platform-manager/web test
 pnpm --filter @ai-platform-manager/desktop-tauri test
+pnpm --silent cli health --platform cursor --json
 cargo fmt --check --manifest-path packages/desktop-tauri/src-tauri/Cargo.toml
 cargo check --manifest-path packages/desktop-tauri/src-tauri/Cargo.toml
 ```

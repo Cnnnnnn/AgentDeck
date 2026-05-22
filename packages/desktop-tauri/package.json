@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "tauri dev --config src-tauri/tauri.conf.json",
     "build:mac": "tauri build --config src-tauri/tauri.conf.json",
+    "build:mac:arm64": "tauri build --config src-tauri/tauri.conf.json --target aarch64-apple-darwin",
+    "build:mac:x64": "tauri build --config src-tauri/tauri.conf.json --target x86_64-apple-darwin",
     "test": "vitest run --passWithNoTests",
     "typecheck": "echo 'typecheck is handled in src-tauri cargo check during build'"
   },
