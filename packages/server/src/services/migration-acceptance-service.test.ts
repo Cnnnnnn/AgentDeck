@@ -183,6 +183,71 @@ describe("MigrationAcceptanceService", () => {
     );
   });
 
+  it("detects a target skill by name when the migrated record id differs", async () => {
+    const snapshot = createSnapshot({
+      skills: [
+        createSkill({
+          id: "target-demo-skill",
+          name: "Demo Skill",
+        }),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([
+        {
+          kind: "skill",
+          id: "source-demo-skill",
+          name: "Demo Skill",
+        },
+      ]),
+    );
+
+    expect(report.status).toBe("passed");
+    expect(findCheck(report.checks, "target_resource_detected")).toMatchObject({
+      status: "passed",
+      evidence: [
+        "skill:target-demo-skill (Demo Skill) found at /tmp/codex/skills/demo/SKILL.md",
+      ],
+    });
+  });
+
+  it("detects a target MCP by name when the migrated record id differs", async () => {
+    const snapshot = createSnapshot({
+      mcps: [
+        createMcp({
+          id: "target-search-mcp",
+          name: "Search MCP",
+          configHints: [],
+          configRequirements: [],
+        }),
+      ],
+      config: [
+        createConfig("mcpServers.search.url", "https://example.test/mcp"),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([
+        {
+          kind: "mcp",
+          id: "source-search-mcp",
+          name: "Search MCP",
+        },
+      ]),
+    );
+
+    expect(report.status).toBe("passed");
+    expect(findCheck(report.checks, "target_resource_detected")).toMatchObject({
+      status: "passed",
+      evidence: [
+        "mcp:target-search-mcp (Search MCP) found at /tmp/codex/config.toml",
+      ],
+    });
+  });
+
   it("fails when a migrated resource is missing from the target snapshot", async () => {
     const { service } = createService(createSnapshot());
 
@@ -240,6 +305,70 @@ describe("MigrationAcceptanceService", () => {
     expect(configCheck.evidence).toEqual([
       "DEMO_API_TOKEN missing from target config",
     ]);
+  });
+
+  it("satisfies required config when the actual config key ends with the required key", async () => {
+    const snapshot = createSnapshot({
+      skills: [
+        createSkill({
+          configRequirements: [
+            {
+              key: "SEARCH_API_KEY",
+              category: "manual_required",
+            },
+          ],
+        }),
+      ],
+      config: [
+        createConfig("PREFIX_SEARCH_API_KEY", "[masked]", {
+          isSecret: true,
+          originFile: "/tmp/codex/.env",
+        }),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([{ kind: "skill", id: "demo-skill" }]),
+    );
+
+    expect(report.status).toBe("passed");
+    expect(findCheck(report.checks, "required_config_satisfied")).toMatchObject({
+      status: "passed",
+      evidence: ["PREFIX_SEARCH_API_KEY found in /tmp/codex/.env"],
+    });
+  });
+
+  it("satisfies required config when the actual config key contains the required key", async () => {
+    const snapshot = createSnapshot({
+      skills: [
+        createSkill({
+          configRequirements: [
+            {
+              key: "SEARCH_API_KEY",
+              category: "manual_required",
+            },
+          ],
+        }),
+      ],
+      config: [
+        createConfig("X_SEARCH_API_KEY_Y", "[masked]", {
+          isSecret: true,
+          originFile: "/tmp/codex/.env",
+        }),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([{ kind: "skill", id: "demo-skill" }]),
+    );
+
+    expect(report.status).toBe("passed");
+    expect(findCheck(report.checks, "required_config_satisfied")).toMatchObject({
+      status: "passed",
+      evidence: ["X_SEARCH_API_KEY_Y found in /tmp/codex/.env"],
+    });
   });
 
   it("does not let a shorter config key satisfy a longer required key", async () => {
