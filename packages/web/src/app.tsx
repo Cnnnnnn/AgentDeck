@@ -739,6 +739,60 @@ function getMigrationKindLabel(kind: MigrationKind) {
   return "插件";
 }
 
+function getIssueSeverityLabel(severity: DiagnosticIssue["severity"]) {
+  switch (severity) {
+    case "blocker":
+      return "阻塞";
+    case "warning":
+      return "风险";
+    case "suggestion":
+      return "建议";
+    case "healthy":
+      return "健康";
+  }
+}
+
+function getIssueSeverityPillClass(severity: DiagnosticIssue["severity"]) {
+  switch (severity) {
+    case "blocker":
+      return "status-failed";
+    case "warning":
+      return "status-secret";
+    case "suggestion":
+      return "status-plain";
+    case "healthy":
+      return "status-success";
+  }
+}
+
+function getHealthResourceLookupKeys(resourceRef: DiagnosticIssue["resourceRefs"][number]) {
+  const keys = new Set([
+    resourceRef.id,
+    `${resourceRef.kind}:${resourceRef.id}`,
+    resourceRef.name,
+    `${resourceRef.kind}:${resourceRef.name}`,
+  ]);
+  const parts = resourceRef.id.split(":");
+
+  if (parts[0] === resourceRef.kind && parts.length >= 2) {
+    const rawItemRef = parts.slice(1).join(":");
+    keys.add(rawItemRef);
+    keys.add(`${resourceRef.kind}:${rawItemRef}`);
+
+    if (parts.length >= 3) {
+      try {
+        const graphRawId = decodeURIComponent(parts.slice(2).join(":"));
+        keys.add(graphRawId);
+        keys.add(`${resourceRef.kind}:${graphRawId}`);
+      } catch {
+        // Keep the original resourceRef id when a non-graph ref contains malformed escapes.
+      }
+    }
+  }
+
+  return keys;
+}
+
 function canMigratePluginRelatedItem(item: ExtensionItem) {
   return item.kind === "skill" || (item.kind === "mcp" && item.source === "config");
 }
@@ -1313,7 +1367,7 @@ export function App() {
       return;
     }
 
-    if (currentSection !== "health") {
+    if (currentSection !== "health" && currentSection !== "migration") {
       setHealthLoading(false);
       return;
     }
@@ -1656,6 +1710,21 @@ export function App() {
     () => migrationItems.filter((item) => selectedMigrationItemIdSet.has(item.id)),
     [migrationItems, selectedMigrationItemIdSet],
   );
+  const healthIssuesByResourceKey = useMemo(() => {
+    const next = new Map<string, DiagnosticIssue[]>();
+
+    for (const issue of currentHealthReport?.issues ?? []) {
+      for (const resourceRef of issue.resourceRefs) {
+        for (const key of getHealthResourceLookupKeys(resourceRef)) {
+          const issues = next.get(key) ?? [];
+          issues.push(issue);
+          next.set(key, issues);
+        }
+      }
+    }
+
+    return next;
+  }, [currentHealthReport]);
   const selectedMigrationTarget = useMemo(
     () =>
       migrationTargetPlatforms.find((platform) => platform.id === migrationTargetPlatformId) ??
@@ -1714,6 +1783,33 @@ export function App() {
 
     return [...related.values()].sort((left, right) => left.name.localeCompare(right.name));
   }, [migrationKind, pluginMcpsById, pluginSkillsById, selectedMigrationItems]);
+  const selectedMigrationHealthIssues = useMemo(() => {
+    const resourceKeys = new Set<string>();
+    const issues = new Map<string, DiagnosticIssue>();
+    const addResourceKeys = (item: ExtensionItem) => {
+      resourceKeys.add(item.id);
+      resourceKeys.add(`${item.kind}:${item.id}`);
+      resourceKeys.add(item.name);
+      resourceKeys.add(`${item.kind}:${item.name}`);
+    };
+
+    selectedMigrationItems.forEach(addResourceKeys);
+    relatedSkillsForSelectedMcps.forEach(addResourceKeys);
+    relatedResourcesForSelectedPlugins.forEach(addResourceKeys);
+
+    for (const key of resourceKeys) {
+      for (const issue of healthIssuesByResourceKey.get(key) ?? []) {
+        issues.set(issue.id, issue);
+      }
+    }
+
+    return [...issues.values()];
+  }, [
+    healthIssuesByResourceKey,
+    relatedResourcesForSelectedPlugins,
+    relatedSkillsForSelectedMcps,
+    selectedMigrationItems,
+  ]);
   const migratableResourcesForSelectedPlugins = useMemo(() => {
     if (migrationKind !== "plugin" || !selectedMigrationTarget) {
       return [];
@@ -3144,6 +3240,27 @@ export function App() {
 
                     {migrationError ? <p className="error">{migrationError}</p> : null}
                     {migrationTargetItemsError ? <p className="error">{migrationTargetItemsError}</p> : null}
+                    {selectedMigrationHealthIssues.length > 0 ? (
+                      <div className="migration-diagnostic-list">
+                        <div className="subsection-heading">相关诊断</div>
+                        {selectedMigrationHealthIssues.map((issue) => (
+                          <button
+                            key={issue.id}
+                            type="button"
+                            className="migration-diagnostic-item"
+                            onClick={() => {
+                              setSelectedHealthIssueId(issue.id);
+                              setCurrentSection("health");
+                            }}
+                          >
+                            <span className={`status-pill ${getIssueSeverityPillClass(issue.severity)}`}>
+                              {getIssueSeverityLabel(issue.severity)}
+                            </span>
+                            <strong>{issue.title}</strong>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
 
                     <div className="migration-selection-bar">
                       <div>
@@ -3205,6 +3322,35 @@ export function App() {
                             可迁移 {migratableResourcesForSelectedPlugins.length} 个
                           </span>
                         ) : null}
+                      </div>
+                    ) : null}
+
+                    {selectedMigrationItems.length > 0 ? (
+                      <div className="migration-safety-summary">
+                        <div>
+                          <strong>依赖闭包</strong>
+                          <span>
+                            {migrationKind === "mcp"
+                              ? `将同时考虑 ${relatedSkillsForSelectedMcps.length} 个关联技能`
+                              : migrationKind === "plugin"
+                                ? `将同时考虑 ${relatedResourcesForSelectedPlugins.length} 个插件子资源`
+                                : "当前为独立技能迁移"}
+                          </span>
+                        </div>
+                        <div>
+                          <strong>健康风险</strong>
+                          <span>
+                            {healthLoading
+                              ? "正在加载诊断..."
+                              : selectedMigrationHealthIssues.length > 0
+                                ? `${selectedMigrationHealthIssues.length} 条相关诊断项`
+                                : "未发现相关阻塞或风险"}
+                          </span>
+                        </div>
+                        <div>
+                          <strong>安全边界</strong>
+                          <span>执行前必须生成预览；写入结果会保留 changedFiles 便于追踪。</span>
+                        </div>
                       </div>
                     ) : null}
 

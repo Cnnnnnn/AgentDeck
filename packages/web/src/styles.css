@@ -1110,6 +1110,72 @@ a {
   white-space: nowrap;
 }
 
+.migration-safety-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.migration-safety-summary > div {
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(248, 252, 255, 0.82);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.migration-safety-summary strong {
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.migration-safety-summary span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.migration-diagnostic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.migration-diagnostic-item {
+  appearance: none;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-primary);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.migration-diagnostic-item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(21, 112, 239, 0.24);
+  background: rgba(247, 251, 255, 0.96);
+}
+
+.migration-diagnostic-item strong {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
 .migration-plan-list {
   display: flex;
   flex-direction: column;
@@ -1687,6 +1753,10 @@ a {
   }
 
   .migration-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .migration-safety-summary {
     grid-template-columns: 1fr;
   }
 
