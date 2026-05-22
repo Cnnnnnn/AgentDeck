@@ -19,6 +19,10 @@ import { HealthCenter } from "./components/health-center";
 import { PlatformList } from "./components/platform-list";
 import { ResourceGraphFocus } from "./components/resource-graph-focus";
 import {
+  buildHealthIssuesByResourceKey,
+  findHealthIssuesForResources,
+} from "./lib/health-issue-index";
+import {
   applyMigration,
   buildMigrationPlan,
   getItems,
@@ -763,34 +767,6 @@ function getIssueSeverityPillClass(severity: DiagnosticIssue["severity"]) {
     case "healthy":
       return "status-success";
   }
-}
-
-function getHealthResourceLookupKeys(
-  resourceRef: DiagnosticIssue["resourceRefs"][number],
-  platformId: string,
-) {
-  const keys = new Set([
-    resourceRef.id,
-    `${resourceRef.kind}:${resourceRef.id}`,
-    `${resourceRef.kind}:${resourceRef.name}`,
-  ]);
-  const parts = resourceRef.id.split(":");
-
-  if (parts[0] === resourceRef.kind && parts.length >= 2) {
-    const rawItemRef = parts.slice(1).join(":");
-    keys.add(`${resourceRef.kind}:${rawItemRef}`);
-
-    if (parts.length >= 3 && parts[1] === platformId) {
-      try {
-        const graphRawId = decodeURIComponent(parts.slice(2).join(":"));
-        keys.add(`${resourceRef.kind}:${graphRawId}`);
-      } catch {
-        // Keep the original resourceRef id when a non-graph ref contains malformed escapes.
-      }
-    }
-  }
-
-  return keys;
 }
 
 function canMigratePluginRelatedItem(item: ExtensionItem) {
@@ -1710,26 +1686,10 @@ export function App() {
     () => migrationItems.filter((item) => selectedMigrationItemIdSet.has(item.id)),
     [migrationItems, selectedMigrationItemIdSet],
   );
-  const healthIssuesByResourceKey = useMemo(() => {
-    const next = new Map<string, DiagnosticIssue[]>();
-    const platformId = currentHealthReport?.platformId;
-
-    if (!platformId) {
-      return next;
-    }
-
-    for (const issue of currentHealthReport?.issues ?? []) {
-      for (const resourceRef of issue.resourceRefs) {
-        for (const key of getHealthResourceLookupKeys(resourceRef, platformId)) {
-          const issues = next.get(key) ?? [];
-          issues.push(issue);
-          next.set(key, issues);
-        }
-      }
-    }
-
-    return next;
-  }, [currentHealthReport]);
+  const healthIssuesByResourceKey = useMemo(
+    () => buildHealthIssuesByResourceKey(currentHealthReport),
+    [currentHealthReport],
+  );
   const selectedMigrationTarget = useMemo(
     () =>
       migrationTargetPlatforms.find((platform) => platform.id === migrationTargetPlatformId) ??
@@ -1789,24 +1749,11 @@ export function App() {
     return [...related.values()].sort((left, right) => left.name.localeCompare(right.name));
   }, [migrationKind, pluginMcpsById, pluginSkillsById, selectedMigrationItems]);
   const selectedMigrationHealthIssues = useMemo(() => {
-    const resourceKeys = new Set<string>();
-    const issues = new Map<string, DiagnosticIssue>();
-    const addResourceKeys = (item: ExtensionItem) => {
-      resourceKeys.add(`${item.kind}:${item.id}`);
-      resourceKeys.add(`${item.kind}:${item.name}`);
-    };
-
-    selectedMigrationItems.forEach(addResourceKeys);
-    relatedSkillsForSelectedMcps.forEach(addResourceKeys);
-    relatedResourcesForSelectedPlugins.forEach(addResourceKeys);
-
-    for (const key of resourceKeys) {
-      for (const issue of healthIssuesByResourceKey.get(key) ?? []) {
-        issues.set(issue.id, issue);
-      }
-    }
-
-    return [...issues.values()];
+    return findHealthIssuesForResources(healthIssuesByResourceKey, [
+      ...selectedMigrationItems,
+      ...relatedSkillsForSelectedMcps,
+      ...relatedResourcesForSelectedPlugins,
+    ]);
   }, [
     healthIssuesByResourceKey,
     relatedResourcesForSelectedPlugins,
