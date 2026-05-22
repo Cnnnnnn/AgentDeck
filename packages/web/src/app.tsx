@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ConfigEntry,
+  DiagnosticIssue,
   ExtensionItem,
   ExtensionKind,
   HealthReport,
@@ -9,9 +10,11 @@ import type {
   Platform,
   PlatformDetailSnapshot,
   PlatformResourceStats,
+  RemediationAction,
   SkillConfigRequirement,
 } from "@ai-platform-manager/core";
 
+import { HealthCenter } from "./components/health-center";
 import { PlatformList } from "./components/platform-list";
 import {
   applyMigration,
@@ -58,7 +61,7 @@ interface MigrationTargetItemsSnapshot {
   plugins: ExtensionItem[];
 }
 
-type ViewSection = "health" | "plugins" | "mcps" | "skills" | "settings" | "secrets" | "migration";
+type ViewSection = "health" | "graph" | "plugins" | "mcps" | "skills" | "settings" | "secrets" | "migration";
 type MigrationKind = ExtensionKind;
 
 const RELATED_RESOURCE_PREVIEW_LIMIT = 5;
@@ -1046,6 +1049,8 @@ export function App() {
   const [healthReport, setHealthReport] = useState<HealthReport | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [selectedHealthIssueId, setSelectedHealthIssueId] = useState<string | null>(null);
+  const [focusedGraphNodeIds, setFocusedGraphNodeIds] = useState<string[]>([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
@@ -1079,6 +1084,7 @@ export function App() {
     setSelectedResourceId(
       (current) => current ?? snapshot.mcps[0]?.id ?? snapshot.plugins[0]?.id ?? snapshot.skills[0]?.id ?? null,
     );
+    setFocusedGraphNodeIds([]);
     setMigrationItemIds([]);
     setRevealedSecretValues({});
     setRevealingSecretEntries({});
@@ -1203,6 +1209,8 @@ export function App() {
       setHealthReport(null);
       setHealthError(null);
       setHealthLoading(false);
+      setSelectedHealthIssueId(null);
+      setFocusedGraphNodeIds([]);
       setSelectedResourceId(null);
       setDetailsError(errorMessage);
       setDetailsLoading(false);
@@ -1335,6 +1343,19 @@ export function App() {
     };
   }, [currentSection, selectedPlatformId]);
 
+  useEffect(() => {
+    if (!currentHealthReport) {
+      setSelectedHealthIssueId(null);
+      return;
+    }
+
+    setSelectedHealthIssueId((current) =>
+      current && currentHealthReport.issues.some((issue) => issue.id === current)
+        ? current
+        : currentHealthReport.issues[0]?.id ?? null,
+    );
+  }, [currentHealthReport]);
+
   const regularPlatforms = useMemo(
     () => platforms.filter((platform) => platform.id !== GLOBAL_SKILLS_PLATFORM_ID),
     [platforms],
@@ -1426,6 +1447,16 @@ export function App() {
   const mcpDiscoverableCount = resourceStats?.mcps.discoverable ?? mcps.length;
   const pluginEnabledCount = resourceStats?.plugins.enabled ?? plugins.length;
   const pluginDiscoverableCount = resourceStats?.plugins.discoverable ?? plugins.length;
+  const resourceLookup = useMemo(() => {
+    const next = new Map<string, ExtensionItem>();
+
+    for (const item of [...skills, ...mcps, ...plugins]) {
+      next.set(item.id, item);
+      next.set(`${item.kind}:${item.id}`, item);
+    }
+
+    return next;
+  }, [mcps, plugins, skills]);
   const selectedResource = useMemo(
     () => {
       const platformResources = isGlobalSkillsSelected ? [] : [...mcps, ...plugins];
@@ -1691,6 +1722,17 @@ export function App() {
             ? `${currentHealthReport.summary.blockerCount} 阻塞 / ${currentHealthReport.summary.warningCount} 风险`
             : "配置健康度",
         });
+
+        if (currentSection === "graph" || focusedGraphNodeIds.length > 0) {
+          sections.push({
+            id: "graph",
+            label: "关系图",
+            meta:
+              focusedGraphNodeIds.length > 0
+                ? `${focusedGraphNodeIds.length} 个节点聚焦`
+                : "资源关系图",
+          });
+        }
       }
 
       if (!selectedPlatform || supportsSkills) {
@@ -1754,6 +1796,8 @@ export function App() {
       secretEntries.length,
       selectedPlatform,
       currentHealthReport,
+      currentSection,
+      focusedGraphNodeIds.length,
       migrationTargetPlatforms.length,
       mcpOwnedSkillGroups.length,
       supportsConfig,
@@ -2031,6 +2075,120 @@ export function App() {
         ) : null}
       </div>
     );
+  };
+
+  const findResourceForHealthIssue = (
+    issue: DiagnosticIssue,
+    action: RemediationAction,
+  ) => {
+    const directResource =
+      (action.resourceId ? resourceLookup.get(action.resourceId) : null) ??
+      (action.resourceId && action.resourceId.includes(":")
+        ? resourceLookup.get(action.resourceId.split(":").slice(1).join(":"))
+        : null);
+
+    if (directResource) {
+      return directResource;
+    }
+
+    for (const resourceRef of issue.resourceRefs) {
+      if (resourceRef.kind !== "skill" && resourceRef.kind !== "mcp" && resourceRef.kind !== "plugin") {
+        continue;
+      }
+
+      const matchedResource =
+        resourceLookup.get(resourceRef.id) ??
+        resourceLookup.get(`${resourceRef.kind}:${resourceRef.id}`) ??
+        (resourceRef.id.includes(":")
+          ? resourceLookup.get(resourceRef.id.split(":").slice(1).join(":"))
+          : null);
+
+      if (matchedResource) {
+        return matchedResource;
+      }
+    }
+
+    return null;
+  };
+
+  const handleHealthAction = async (issue: DiagnosticIssue, action: RemediationAction) => {
+    switch (action.type) {
+      case "view_resource": {
+        const resource = findResourceForHealthIssue(issue, action);
+
+        if (!resource) {
+          showToast("error", "未找到可跳转的资源。");
+          return;
+        }
+
+        setSelectedResourceId(resource.id);
+        setCurrentSection(
+          resource.kind === "skill" ? "skills" : resource.kind === "mcp" ? "mcps" : "plugins",
+        );
+        return;
+      }
+      case "view_config": {
+        setCurrentSection("settings");
+        return;
+      }
+      case "open_graph_focus": {
+        const graphNodeIds = action.graphNodeIds?.filter(Boolean) ?? [];
+
+        if (graphNodeIds.length === 0) {
+          showToast("error", "当前诊断没有可聚焦的图节点。");
+          return;
+        }
+
+        setFocusedGraphNodeIds(graphNodeIds);
+        setCurrentSection("graph");
+        return;
+      }
+      case "open_migration_preview": {
+        const resource = findResourceForHealthIssue(issue, action);
+
+        if (!resource) {
+          showToast("error", "未找到可迁移预览的资源。");
+          return;
+        }
+
+        if (resource.kind === "plugin") {
+          showToast("error", "插件本体暂不直接迁移，请在迁移页选择它的可迁移子资源。");
+          setSelectedResourceId(resource.id);
+          setCurrentSection("plugins");
+          return;
+        }
+
+        setMigrationKind(resource.kind);
+        setMigrationItemIds([resource.id]);
+        setMigrationPlans([]);
+        setMigrationError(null);
+        setCurrentSection("migration");
+        return;
+      }
+      case "reveal_secret": {
+        setCurrentSection("secrets");
+        return;
+      }
+      case "copy_env_snippet": {
+        const snippet = action.snippet ?? (action.configKey ? `${action.configKey}=` : "");
+
+        if (!snippet) {
+          showToast("error", "缺少可复制的配置片段。");
+          return;
+        }
+
+        try {
+          await copyTextToClipboard(snippet);
+          showToast("success", "配置片段已复制");
+        } catch {
+          showToast("error", "复制失败，请检查剪贴板权限");
+        }
+        return;
+      }
+      default: {
+        showToast("error", `当前动作暂未接入：${action.label}`);
+      }
+    }
   };
 
   const toggleMigrationItem = (itemId: string) => {
@@ -2364,40 +2522,52 @@ export function App() {
           <>
             <div
               className={
-                currentSection === "secrets" || currentSection === "migration"
+                currentSection === "secrets" || currentSection === "migration" || currentSection === "graph"
                   ? "content-grid content-grid-single"
                   : "content-grid"
               }
             >
               <div className="content-stack">
                 {currentSection === "health" ? (
+                  <HealthCenter
+                    report={currentHealthReport}
+                    loading={healthLoading}
+                    error={healthError}
+                    selectedIssueId={selectedHealthIssueId}
+                    onSelectIssue={setSelectedHealthIssueId}
+                    onAction={handleHealthAction}
+                  />
+                ) : null}
+
+                {currentSection === "graph" ? (
                   <section className="content-card">
                     <div className="card-header">
                       <div>
-                        <h2 className="card-title">体检中心</h2>
-                        <p className="card-subtitle">Task 4 会补充详细体检视图，这里先接入数据加载与默认入口。</p>
+                        <h2 className="card-title">资源关系图</h2>
+                        <p className="card-subtitle">Task 5 会补充完整图视图；当前先保留从体检中心跳转过来的聚焦上下文。</p>
                       </div>
-                      {healthLoading ? <span className="card-count">加载中...</span> : null}
+                      <span className="card-count">{focusedGraphNodeIds.length}</span>
                     </div>
 
-                    {healthError ? (
-                      <div className="empty-card compact-empty">
-                        <p>{healthError}</p>
-                      </div>
-                    ) : currentHealthReport ? (
-                      <div className="detail-list">
-                        <div className="detail-item">
-                          <span className="detail-key">阻塞项</span>
-                          <span className="detail-value">{currentHealthReport.summary.blockerCount}</span>
+                    {focusedGraphNodeIds.length > 0 ? (
+                      <div className="health-graph-placeholder">
+                        <div className="health-graph-placeholder-copy">
+                          <span className="status-pill status-plain">Graph Focus Ready</span>
+                          <p className="muted">
+                            已记录以下节点，Task 5 会基于这些节点展示图谱聚焦与联动高亮。
+                          </p>
                         </div>
-                        <div className="detail-item">
-                          <span className="detail-key">风险项</span>
-                          <span className="detail-value">{currentHealthReport.summary.warningCount}</span>
+                        <div className="health-graph-node-list">
+                          {focusedGraphNodeIds.map((nodeId) => (
+                            <code key={nodeId} className="health-graph-node-pill">
+                              {nodeId}
+                            </code>
+                          ))}
                         </div>
                       </div>
                     ) : (
                       <div className="empty-card compact-empty">
-                        <p>{healthLoading ? "正在加载平台体检报告..." : "暂无体检报告。"}</p>
+                        <p>当前没有待聚焦的图节点。</p>
                       </div>
                     )}
                   </section>
@@ -3184,6 +3354,7 @@ export function App() {
               </div>
 
               {currentSection !== "health" &&
+              currentSection !== "graph" &&
               currentSection !== "secrets" &&
               currentSection !== "migration" ? (
                 <aside className="inspector-column">
