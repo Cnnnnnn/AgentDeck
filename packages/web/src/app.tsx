@@ -2169,7 +2169,9 @@ export function App() {
     try {
       setChangesLoading(true);
       setChangesError(null);
-      setChanges(await listChanges(10));
+      const records = await listChanges(10);
+      setChanges(records);
+      setLatestMigrationChange(records[0] ?? null);
     } catch (error) {
       setChangesError(error instanceof Error ? error.message : "变更记录加载失败。");
     } finally {
