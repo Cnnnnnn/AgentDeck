@@ -747,6 +747,32 @@ function getMigrationKindLabel(kind: MigrationKind) {
   return "插件";
 }
 
+function getChangeStatusLabel(status: ChangeRecord["status"]) {
+  switch (status) {
+    case "pending":
+      return "执行中";
+    case "completed":
+      return "已完成";
+    case "failed":
+      return "失败";
+    case "rolled_back":
+      return "已回滚";
+  }
+}
+
+function getChangeStatusClassName(status: ChangeRecord["status"]) {
+  switch (status) {
+    case "completed":
+      return "status-success";
+    case "failed":
+      return "status-failed";
+    case "rolled_back":
+      return "status-plain";
+    case "pending":
+      return "status-secret";
+  }
+}
+
 function getIssueSeverityLabel(severity: DiagnosticIssue["severity"]) {
   switch (severity) {
     case "blocker":
@@ -3237,6 +3263,30 @@ export function App() {
                     {migrationError ? <p className="error">{migrationError}</p> : null}
                     {migrationTargetItemsError ? <p className="error">{migrationTargetItemsError}</p> : null}
                     {healthError ? <p className="error">健康诊断加载失败：{healthError}</p> : null}
+                    {latestMigrationChange ? (
+                      <div className="change-result-panel">
+                        <div className="detail-row">
+                          <strong>最近执行结果</strong>
+                          <span className={`status-pill ${getChangeStatusClassName(latestMigrationChange.status)}`}>
+                            {getChangeStatusLabel(latestMigrationChange.status)}
+                          </span>
+                        </div>
+                        <div className="change-file-grid">
+                          <div>
+                            <span className="detail-key">changeId</span>
+                            <code>{latestMigrationChange.id}</code>
+                          </div>
+                          <div>
+                            <span className="detail-key">changedFiles</span>
+                            <span>{latestMigrationChange.changedFiles.length}</span>
+                          </div>
+                          <div>
+                            <span className="detail-key">backupFiles</span>
+                            <span>{latestMigrationChange.backupFiles.length}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                     {selectedMigrationHealthIssues.length > 0 ? (
                       <div className="migration-diagnostic-list">
                         <div className="subsection-heading">相关诊断</div>
@@ -3354,6 +3404,62 @@ export function App() {
                         </div>
                       </div>
                     ) : null}
+
+                    <div className="change-history-panel">
+                      <div className="card-header compact-card-header">
+                        <div>
+                          <h3 className="subsection-title">最近变更</h3>
+                          <p className="card-subtitle">迁移写入会记录备份和回滚状态。</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="ghost-action-btn"
+                          disabled={changesLoading}
+                          onClick={() => void loadRecentChanges()}
+                        >
+                          {changesLoading ? "刷新中..." : "刷新"}
+                        </button>
+                      </div>
+                      {changesError ? <p className="error">{changesError}</p> : null}
+                      {changes.length > 0 ? (
+                        <div className="change-history-list">
+                          {changes.map((change) => (
+                            <div key={change.id} className="change-history-item">
+                              <div>
+                                <div className="change-history-title">
+                                  <strong>{change.id}</strong>
+                                  <span className={`status-pill ${getChangeStatusClassName(change.status)}`}>
+                                    {getChangeStatusLabel(change.status)}
+                                  </span>
+                                </div>
+                                <p className="muted">
+                                  {change.sourcePlatform} → {change.targetPlatform} · {change.resources.length} 个资源 ·{" "}
+                                  {change.createdAt}
+                                </p>
+                              </div>
+                              <div className="change-history-actions">
+                                <span className="status-pill status-plain">{change.changedFiles.length} changed</span>
+                                <span className="status-pill status-plain">{change.backupFiles.length} backups</span>
+                                {change.status === "completed" ? (
+                                  <button
+                                    type="button"
+                                    className="ghost-action-btn"
+                                    disabled={rollbackLoadingId === change.id}
+                                    onClick={() => void rollbackMigrationChange(change.id)}
+                                  >
+                                    {rollbackLoadingId === change.id ? "回滚中..." : "回滚"}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="empty-card compact-empty">
+                          <p>暂无迁移变更记录。</p>
+                        </div>
+                      )}
+                    </div>
 
                     <div className="migration-layout">
                       <div className="migration-resource-panel">
