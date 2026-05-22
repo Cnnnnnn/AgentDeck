@@ -732,6 +732,203 @@ a {
   background: var(--accent-strong);
 }
 
+.graph-focus {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.graph-state-card,
+.graph-summary-chip,
+.graph-node-panel,
+.graph-focused-node,
+.graph-edge-row {
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+}
+
+.graph-state-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 18px;
+}
+
+.graph-state-card-error {
+  border-color: rgba(214, 69, 69, 0.22);
+  background: rgba(255, 248, 248, 0.96);
+}
+
+.graph-summary-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.graph-summary-chip {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.graph-summary-chip span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.graph-summary-chip strong {
+  color: var(--text-primary);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.graph-focus-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.graph-node-panel {
+  padding: 12px;
+  position: sticky;
+  top: 16px;
+}
+
+.graph-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.graph-clear-btn {
+  flex-shrink: 0;
+}
+
+.graph-node-list {
+  max-height: 620px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.graph-node-pill {
+  appearance: none;
+  border: 1px solid var(--border-soft);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-primary);
+  padding: 9px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.graph-node-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(21, 112, 239, 0.25);
+  background: rgba(247, 251, 255, 0.96);
+}
+
+.graph-node-pill span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.graph-node-pill strong {
+  font-size: 12px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.graph-node-pill-active {
+  border-color: rgba(21, 112, 239, 0.36);
+  background: rgba(219, 234, 254, 0.62);
+}
+
+.graph-adjacency {
+  min-width: 0;
+}
+
+.graph-focused-nodes,
+.graph-edge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+.graph-focused-node {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.graph-focused-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.graph-focused-node span,
+.graph-focused-node p,
+.graph-edge-row small {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.graph-edge-row {
+  padding: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 8px 10px;
+  align-items: center;
+}
+
+.graph-edge-row strong {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.graph-edge-type {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.graph-edge-row small {
+  grid-column: 1 / -1;
+}
+
+.graph-edge-evidence {
+  color: #365171;
+}
+
 .segmented-control {
   display: inline-flex;
   padding: 3px;
@@ -1493,6 +1690,14 @@ a {
     grid-template-columns: 1fr;
   }
 
+  .graph-focus-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .graph-node-panel {
+    position: static;
+  }
+
   .inspector-card {
     position: static;
   }
@@ -1516,6 +1721,18 @@ a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .graph-summary-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .graph-edge-row {
+    grid-template-columns: 1fr;
+  }
+
+  .graph-edge-type {
+    white-space: normal;
+  }
+
   .section-tabs {
     margin-top: -6px;
     border-radius: 14px;
@@ -1533,6 +1750,10 @@ a {
   }
 
   .health-stat-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .graph-summary-row {
     grid-template-columns: 1fr;
   }
 }

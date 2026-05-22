@@ -11,11 +11,13 @@ import type {
   PlatformDetailSnapshot,
   PlatformResourceStats,
   RemediationAction,
+  ResourceGraph,
   SkillConfigRequirement,
 } from "@ai-platform-manager/core";
 
 import { HealthCenter } from "./components/health-center";
 import { PlatformList } from "./components/platform-list";
+import { ResourceGraphFocus } from "./components/resource-graph-focus";
 import {
   applyMigration,
   buildMigrationPlan,
@@ -23,6 +25,7 @@ import {
   getPlatformHealth,
   getPlatformSnapshot,
   getPlatforms,
+  getResourceGraph,
   revealConfigValue,
 } from "./lib/api";
 
@@ -1050,6 +1053,9 @@ export function App() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [selectedHealthIssueId, setSelectedHealthIssueId] = useState<string | null>(null);
+  const [resourceGraph, setResourceGraph] = useState<ResourceGraph | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphError, setGraphError] = useState<string | null>(null);
   const [focusedGraphNodeIds, setFocusedGraphNodeIds] = useState<string[]>([]);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
@@ -1065,6 +1071,7 @@ export function App() {
     new Map<string, { snapshot: PlatformDetailSnapshot; cachedAt: number }>(),
   );
   const healthCacheRef = useRef(new Map<string, { report: HealthReport; cachedAt: number }>());
+  const graphCacheRef = useRef(new Map<string, { graph: ResourceGraph; cachedAt: number }>());
   const platformDetailsRequestRef = useRef(new Map<string, Promise<PlatformDetailSnapshot>>());
   const migrationTargetItemsCacheRef = useRef(
     new Map<string, { snapshot: MigrationTargetItemsSnapshot; cachedAt: number }>(),
@@ -1084,6 +1091,9 @@ export function App() {
     setSelectedResourceId(
       (current) => current ?? snapshot.mcps[0]?.id ?? snapshot.plugins[0]?.id ?? snapshot.skills[0]?.id ?? null,
     );
+    setResourceGraph((current) => (current?.platformId === snapshot.platform.id ? current : null));
+    setGraphError(null);
+    setGraphLoading(false);
     setFocusedGraphNodeIds([]);
     setMigrationItemIds([]);
     setRevealedSecretValues({});
@@ -1113,8 +1123,20 @@ export function App() {
     return Date.now() - cached.cachedAt <= PLATFORM_DETAILS_CACHE_TTL_MS ? cached.report : null;
   };
 
+  const getFreshResourceGraph = (platformId: string) => {
+    const cached = graphCacheRef.current.get(platformId);
+
+    if (!cached) {
+      return null;
+    }
+
+    return Date.now() - cached.cachedAt <= PLATFORM_DETAILS_CACHE_TTL_MS ? cached.graph : null;
+  };
+
   const currentHealthReport =
     healthReport && healthReport.platformId === selectedPlatformId ? healthReport : null;
+  const currentResourceGraph =
+    resourceGraph && resourceGraph.platformId === selectedPlatformId ? resourceGraph : null;
 
   const loadPlatformSnapshot = (platformId: string) => {
     const inflight = platformDetailsRequestRef.current.get(platformId);
@@ -1210,6 +1232,9 @@ export function App() {
       setHealthError(null);
       setHealthLoading(false);
       setSelectedHealthIssueId(null);
+      setResourceGraph(null);
+      setGraphError(null);
+      setGraphLoading(false);
       setFocusedGraphNodeIds([]);
       setSelectedResourceId(null);
       setDetailsError(errorMessage);
@@ -1337,6 +1362,69 @@ export function App() {
     }
 
     void loadHealthReport();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSection, selectedPlatformId]);
+
+  useEffect(() => {
+    if (!selectedPlatformId) {
+      setResourceGraph(null);
+      setGraphError(null);
+      setGraphLoading(false);
+      return;
+    }
+
+    if (currentSection !== "graph") {
+      setGraphLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const platformId = selectedPlatformId;
+
+    async function loadResourceGraph() {
+      try {
+        const cachedGraph = getFreshResourceGraph(platformId);
+
+        if (cachedGraph) {
+          setResourceGraph(cachedGraph);
+          setGraphError(null);
+          setGraphLoading(false);
+          return;
+        }
+
+        setResourceGraph(null);
+        setGraphLoading(true);
+        setGraphError(null);
+
+        const nextGraph = await getResourceGraph(platformId);
+
+        if (cancelled) {
+          return;
+        }
+
+        graphCacheRef.current.set(platformId, {
+          graph: nextGraph,
+          cachedAt: Date.now(),
+        });
+        setResourceGraph(nextGraph);
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
+        setResourceGraph(null);
+        setGraphError(error instanceof Error ? error.message : "资源图谱加载失败。");
+      } finally {
+        if (!cancelled) {
+          setGraphLoading(false);
+        }
+      }
+    }
+
+    void loadResourceGraph();
 
     return () => {
       cancelled = true;
@@ -1723,16 +1811,13 @@ export function App() {
             : "配置健康度",
         });
 
-        if (currentSection === "graph" || focusedGraphNodeIds.length > 0) {
-          sections.push({
-            id: "graph",
-            label: "关系图",
-            meta:
-              focusedGraphNodeIds.length > 0
-                ? `${focusedGraphNodeIds.length} 个节点聚焦`
-                : "资源关系图",
-          });
-        }
+        sections.push({
+          id: "graph",
+          label: "资源图谱",
+          meta: currentResourceGraph
+            ? `${currentResourceGraph.stats.totalNodeCount} 个节点`
+            : "关系解释",
+        });
       }
 
       if (!selectedPlatform || supportsSkills) {
@@ -1796,8 +1881,7 @@ export function App() {
       secretEntries.length,
       selectedPlatform,
       currentHealthReport,
-      currentSection,
-      focusedGraphNodeIds.length,
+      currentResourceGraph,
       migrationTargetPlatforms.length,
       mcpOwnedSkillGroups.length,
       supportsConfig,
@@ -2540,37 +2624,13 @@ export function App() {
                 ) : null}
 
                 {currentSection === "graph" ? (
-                  <section className="content-card">
-                    <div className="card-header">
-                      <div>
-                        <h2 className="card-title">资源关系图</h2>
-                        <p className="card-subtitle">Task 5 会补充完整图视图；当前先保留从体检中心跳转过来的聚焦上下文。</p>
-                      </div>
-                      <span className="card-count">{focusedGraphNodeIds.length}</span>
-                    </div>
-
-                    {focusedGraphNodeIds.length > 0 ? (
-                      <div className="health-graph-placeholder">
-                        <div className="health-graph-placeholder-copy">
-                          <span className="status-pill status-plain">Graph Focus Ready</span>
-                          <p className="muted">
-                            已记录以下节点，Task 5 会基于这些节点展示图谱聚焦与联动高亮。
-                          </p>
-                        </div>
-                        <div className="health-graph-node-list">
-                          {focusedGraphNodeIds.map((nodeId) => (
-                            <code key={nodeId} className="health-graph-node-pill">
-                              {nodeId}
-                            </code>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="empty-card compact-empty">
-                        <p>当前没有待聚焦的图节点。</p>
-                      </div>
-                    )}
-                  </section>
+                  <ResourceGraphFocus
+                    graph={currentResourceGraph}
+                    loading={graphLoading}
+                    error={graphError}
+                    focusedNodeIds={focusedGraphNodeIds}
+                    onFocusNodeIdsChange={setFocusedGraphNodeIds}
+                  />
                 ) : null}
 
                 {currentSection === "plugins" ? (
