@@ -22,6 +22,85 @@ export interface PlatformResourceStats {
   plugins: ResourceCount;
 }
 
+export interface PlatformDetailSnapshot {
+  platform: Platform;
+  skills: ExtensionItem[];
+  mcps: ExtensionItem[];
+  plugins: ExtensionItem[];
+  config: ConfigEntry[];
+  stats: PlatformResourceStats;
+  generatedAt: string;
+}
+
+export type DiagnosticSeverity = "blocker" | "warning" | "suggestion" | "healthy";
+
+export type DiagnosticCategory =
+  | "missing_required_config"
+  | "unresolved_owner"
+  | "duplicate_resource"
+  | "secret_exposure"
+  | "migration_conflict"
+  | "inactive_resource"
+  | "healthy_dependency";
+
+export interface ResourceRef {
+  id: string;
+  kind: ExtensionKind | "platform" | "config" | "secret" | "global_scope";
+  name: string;
+  location?: string;
+}
+
+export interface ConfigRef {
+  key: string;
+  originFile: string;
+  isSecret: boolean;
+  valuePreview: string;
+}
+
+export type RemediationActionType =
+  | "view_resource"
+  | "view_config"
+  | "copy_env_snippet"
+  | "open_migration_preview"
+  | "open_graph_focus"
+  | "reveal_secret";
+
+export interface RemediationAction {
+  type: RemediationActionType;
+  label: string;
+  resourceId?: string;
+  configKey?: string;
+  snippet?: string;
+  graphNodeIds?: string[];
+}
+
+export interface DiagnosticIssue {
+  id: string;
+  severity: DiagnosticSeverity;
+  category: DiagnosticCategory;
+  title: string;
+  description: string;
+  resourceRefs: ResourceRef[];
+  configRefs: ConfigRef[];
+  evidence: string[];
+  actions: RemediationAction[];
+}
+
+export interface HealthReportSummary {
+  score: number;
+  blockerCount: number;
+  warningCount: number;
+  suggestionCount: number;
+  healthyCount: number;
+}
+
+export interface HealthReport {
+  platformId: string;
+  generatedAt: string;
+  summary: HealthReportSummary;
+  issues: DiagnosticIssue[];
+}
+
 export type ResourceNodeKind =
   | "platform"
   | "global_scope"
