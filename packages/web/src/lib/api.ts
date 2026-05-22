@@ -3,11 +3,14 @@ import type {
   ApplyPlan,
   ApplyResult,
   BuildApplyPlanInput,
+  ChangeRecord,
   ConfigEntry,
   ConfigRevealRequest,
   ConfigRevealResult,
   ExtensionItem,
   ExtensionKind,
+  GovernedMigrationApplyRequest,
+  GovernedMigrationApplyResult,
   HealthReport,
   MigrationPlan,
   MigrationRequest,
@@ -247,4 +250,36 @@ export async function applyMigration(input: MigrationRequest) {
   }
 
   return postJson<MigrationRequest, MigrationResult>("/migrations/apply", input);
+}
+
+function assertChangeCenterHttpRuntime() {
+  if (isTauriRuntime()) {
+    throw new Error("配置变更中心 V1 暂不支持 Tauri 直连模式。");
+  }
+}
+
+export async function listChanges(limit = 20) {
+  assertChangeCenterHttpRuntime();
+  return getJson<ChangeRecord[]>(`/changes?limit=${encodeURIComponent(String(limit))}`);
+}
+
+export async function getChange(id: string) {
+  assertChangeCenterHttpRuntime();
+  return getJson<ChangeRecord>(`/changes/${encodeURIComponent(id)}`);
+}
+
+export async function applyGovernedMigration(input: GovernedMigrationApplyRequest) {
+  assertChangeCenterHttpRuntime();
+  return postJson<GovernedMigrationApplyRequest, GovernedMigrationApplyResult>(
+    "/changes/migrations/apply",
+    input,
+  );
+}
+
+export async function rollbackChange(id: string) {
+  assertChangeCenterHttpRuntime();
+  return postJson<Record<string, never>, ChangeRecord>(
+    `/changes/${encodeURIComponent(id)}/rollback`,
+    {},
+  );
 }

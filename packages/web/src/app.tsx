@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  ChangeRecord,
   ConfigEntry,
   DiagnosticIssue,
   ExtensionItem,
   ExtensionKind,
+  GovernedMigrationApplyResult,
   HealthReport,
   MigrationPlan,
   MigrationRequest,
@@ -23,14 +25,16 @@ import {
   findHealthIssuesForResources,
 } from "./lib/health-issue-index";
 import {
-  applyMigration,
+  applyGovernedMigration,
   buildMigrationPlan,
   getItems,
   getPlatformHealth,
   getPlatformSnapshot,
   getPlatforms,
   getResourceGraph,
+  listChanges,
   revealConfigValue,
+  rollbackChange,
 } from "./lib/api";
 
 interface SkillGroup {
@@ -1074,6 +1078,11 @@ export function App() {
   const [migrationTargetPlugins, setMigrationTargetPlugins] = useState<ExtensionItem[]>([]);
   const [migrationTargetItemsLoading, setMigrationTargetItemsLoading] = useState(false);
   const [migrationTargetItemsError, setMigrationTargetItemsError] = useState<string | null>(null);
+  const [changes, setChanges] = useState<ChangeRecord[]>([]);
+  const [changesLoading, setChangesLoading] = useState(false);
+  const [changesError, setChangesError] = useState<string | null>(null);
+  const [latestMigrationChange, setLatestMigrationChange] = useState<ChangeRecord | null>(null);
+  const [rollbackLoadingId, setRollbackLoadingId] = useState<string | null>(null);
   const [skills, setSkills] = useState<ExtensionItem[]>([]);
   const [mcps, setMcps] = useState<ExtensionItem[]>([]);
   const [plugins, setPlugins] = useState<ExtensionItem[]>([]);
@@ -2063,6 +2072,26 @@ export function App() {
     };
   }, [currentSection, selectedMigrationTarget]);
 
+  const loadRecentChanges = async () => {
+    try {
+      setChangesLoading(true);
+      setChangesError(null);
+      setChanges(await listChanges(10));
+    } catch (error) {
+      setChangesError(error instanceof Error ? error.message : "变更记录加载失败。");
+    } finally {
+      setChangesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentSection !== "migration") {
+      return;
+    }
+
+    void loadRecentChanges();
+  }, [currentSection]);
+
   const skillSourceHint = useMemo(() => {
     if (!selectedPlatform?.id) {
       return "来源：平台技能目录";
@@ -2084,6 +2113,29 @@ export function App() {
       toastTimeoutRef.current = window.setTimeout(() => {
         setToast((current) => (current?.id === toastId ? null : current));
       }, 1800);
+    }
+  };
+
+  const rollbackMigrationChange = async (changeId: string) => {
+    const confirmed =
+      typeof window === "undefined"
+        ? true
+        : window.confirm("回滚会按备份恢复文件，可能覆盖回滚后用户手动修改的内容。确认继续？");
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setRollbackLoadingId(changeId);
+      const rolledBack = await rollbackChange(changeId);
+      setChanges((current) => current.map((item) => (item.id === changeId ? rolledBack : item)));
+      setLatestMigrationChange((current) => (current?.id === changeId ? rolledBack : current));
+      showToast("success", `已回滚变更 ${changeId}`);
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "回滚失败。");
+    } finally {
+      setRollbackLoadingId(null);
     }
   };
 
@@ -2458,24 +2510,17 @@ export function App() {
       setMigrationLoading(true);
       setMigrationError(null);
 
-      const results = await Promise.all(
-        requests.map(async (request) => {
-          try {
-            const result = await applyMigration(request);
-            return {
-              itemId: request.itemId,
-              success: result.success,
-              message: result.summary,
-            };
-          } catch (error) {
-            return {
-              itemId: request.itemId,
-              success: false,
-              message: error instanceof Error ? error.message : "迁移执行失败。",
-            };
-          }
-        }),
-      );
+      const governedResult: GovernedMigrationApplyResult = await applyGovernedMigration({ requests });
+      setLatestMigrationChange(governedResult.change);
+      setChanges((current) => [
+        governedResult.change,
+        ...current.filter((item) => item.id !== governedResult.change.id),
+      ]);
+      const results = governedResult.results.map((result, index) => ({
+        itemId: requests[index]?.itemId ?? `${index + 1}`,
+        success: result.success,
+        message: result.summary,
+      }));
       const failed = results.filter((result) => !result.success);
       const successCount = results.length - failed.length;
 
@@ -2511,6 +2556,7 @@ export function App() {
       const message = error instanceof Error ? error.message : "迁移执行失败。";
       setMigrationError(message);
       showToast("error", message);
+      void loadRecentChanges();
     } finally {
       setMigrationLoading(false);
     }
