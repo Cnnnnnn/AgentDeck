@@ -138,6 +138,33 @@ pnpm cli graph cursor --kind skill
 - CLI 在输出前会再剥离一层 `valueRaw`
 - 明文仍然只走 config reveal：`POST /platforms/:id/config/reveal`、`reveal_config`、`config-reveal`
 
+### 3.6 Migration Acceptance Center
+
+受治理的迁移会创建本机 ChangeRecord，并在迁移后运行本地 acceptance 检查；acceptance report 会回写并保存在该变更记录上，方便在变更中心查看迁移是否满足基础验收条件。
+
+验收检查覆盖目标资源检测、配置项检查、MCP 配置解析，以及 URL-command 校验。该流程只读取本机配置和变更记录，不会调用远端 MCP endpoint，也不会返回未脱敏的原始 secrets。
+
+- `GET /api/changes/:id/acceptance`：读取指定变更记录上的 acceptance report
+- `POST /api/changes/:id/acceptance/run`：重新运行本地 acceptance 并把报告保存回变更记录
+
+写入和 rerun 类路由需要前端先通过 `/api/session` 获取本机会话 Token，并在请求里带上 `x-agentdeck-session`。
+
+### 3.7 Distribution Baseline
+
+发布前可以运行轻量级分发基线检查，确认 Electron 和 Tauri 的预期产物路径是否存在：
+
+```bash
+pnpm check:distribution
+```
+
+默认模式会输出 JSON 报告并保持非阻断，即使有缺失产物也会退出 0，适合本地巡检或记录当前分发状态。
+
+```bash
+pnpm check:distribution -- --strict
+```
+
+strict 模式同样输出 JSON 报告，但只要预期产物缺失就会以非 0 状态退出，适合发布门禁或手工验收前确认产物已经齐备。
+
 ## 4. 运行方式（完整）
 
 ### 方式 A：Web（推荐开发）
