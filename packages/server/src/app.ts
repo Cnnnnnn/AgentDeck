@@ -16,6 +16,7 @@ import { registerPlatformDetailsRoutes } from "./routes/platform-details.js";
 import { registerPlatformMigrationRoutes } from "./routes/platform-migrations.js";
 import { registerPlatformsRoutes } from "./routes/platforms.js";
 import { ChangeStore } from "./services/change-store.js";
+import { MigrationAcceptanceService } from "./services/migration-acceptance-service.js";
 
 export const SESSION_HEADER_NAME = "x-agentdeck-session";
 
@@ -57,18 +58,23 @@ function registerSessionRoutes(app: FastifyInstance, sessionToken: string) {
   });
 }
 
-function registerAllPlatformRoutes(app: FastifyInstance, sessionToken: string) {
+function registerAllPlatformRoutes(
+  app: FastifyInstance,
+  sessionToken: string,
+  acceptanceService: MigrationAcceptanceService,
+) {
   registerSessionRoutes(app, sessionToken);
   registerPlatformsRoutes(app, platformManager);
   registerPlatformDetailsRoutes(app, platformManager);
   registerPlatformApplyRoutes(app, platformManager);
   registerPlatformMigrationRoutes(app, platformManager);
-  registerChangeRoutes(app, { platformManager, changeStore });
+  registerChangeRoutes(app, { platformManager, changeStore, acceptanceService });
 }
 
 export function buildApp() {
   const allowedOrigins = getAllowedOrigins();
   const sessionToken = createSessionToken();
+  const acceptanceService = new MigrationAcceptanceService({ platformManager });
   const app = Fastify();
 
   app.register(cors, {
@@ -103,11 +109,11 @@ export function buildApp() {
 
   app.get("/health", async () => ({ ok: true }));
 
-  registerAllPlatformRoutes(app, sessionToken);
+  registerAllPlatformRoutes(app, sessionToken, acceptanceService);
 
   app.register(
     async (prefixedApp) => {
-      registerAllPlatformRoutes(prefixedApp, sessionToken);
+      registerAllPlatformRoutes(prefixedApp, sessionToken, acceptanceService);
     },
     { prefix: "/api" },
   );

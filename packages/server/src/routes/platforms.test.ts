@@ -161,6 +161,16 @@ describe("write request session protection", () => {
     expect(response.statusCode).toBe(403);
   });
 
+  it("blocks acceptance reruns without a session token on the /api prefix", async () => {
+    const app = buildApp();
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/changes/chg_route/acceptance/run",
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
   it("blocks config reveal requests without a session token", async () => {
     const app = buildApp();
     const response = await app.inject({

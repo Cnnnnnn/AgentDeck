@@ -8,10 +8,12 @@ import type { FastifyInstance } from "fastify";
 
 import type { ChangeStore } from "../services/change-store.js";
 import { GovernedMigrationService } from "../services/governed-migration-service.js";
+import type { MigrationAcceptanceService } from "../services/migration-acceptance-service.js";
 
 interface RegisterChangeRoutesOptions {
   platformManager: PlatformManager;
   changeStore: ChangeStore;
+  acceptanceService?: Pick<MigrationAcceptanceService, "runAcceptance">;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -93,6 +95,25 @@ export function registerChangeRoutes(
     }
   });
 
+  app.get("/changes/:id/acceptance", async (request, reply) => {
+    const params = request.params as { id: string };
+    const record = await options.changeStore.getRecord(params.id).catch(() => null);
+
+    if (!record) {
+      reply.code(404);
+
+      return { message: `Unknown change: ${params.id}` };
+    }
+
+    if (!record.acceptance) {
+      reply.code(404);
+
+      return { message: `Change ${params.id} has no acceptance report.` };
+    }
+
+    return record.acceptance;
+  });
+
   app.post("/changes/migrations/apply", async (request, reply) => {
     if (!isGovernedMigrationApplyRequest(request.body)) {
       reply.code(400);
@@ -156,5 +177,36 @@ export function registerChangeRoutes(
         message: error instanceof Error ? error.message : "Rollback failed.",
       };
     }
+  });
+
+  app.post("/changes/:id/acceptance/run", async (request, reply) => {
+    const params = request.params as { id: string };
+    const record = await options.changeStore.getRecord(params.id).catch(() => null);
+
+    if (!record) {
+      reply.code(404);
+
+      return { message: `Unknown change: ${params.id}` };
+    }
+
+    if (record.status !== "completed") {
+      reply.code(409);
+
+      return { message: `Change ${params.id} is not completed.` };
+    }
+
+    if (!options.acceptanceService) {
+      reply.code(503);
+
+      return { message: "Acceptance service is not available." };
+    }
+
+    const acceptance = await options.acceptanceService.runAcceptance(record);
+    await options.changeStore.writeRecord({
+      ...record,
+      acceptance,
+    });
+
+    return acceptance;
   });
 }

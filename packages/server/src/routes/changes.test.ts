@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type {
-  ChangeRecord,
-  GovernedMigrationApplyRequest,
-  GovernedMigrationApplyResult,
-  PlatformManager,
+import {
+  buildAcceptanceReport,
+  type AcceptanceReport,
+  type ChangeRecord,
+  type GovernedMigrationApplyRequest,
+  type GovernedMigrationApplyResult,
+  type PlatformManager,
 } from "@ai-platform-manager/core";
 
 import { ChangeStore } from "../services/change-store.js";
@@ -36,6 +38,44 @@ function createCompletedChange(path: string, backupPath: string): ChangeRecord {
       },
     ],
   };
+}
+
+function createFailedChange(path: string, backupPath: string): ChangeRecord {
+  const record = createCompletedChange(path, backupPath);
+  delete record.completedAt;
+
+  return {
+    ...record,
+    status: "failed",
+    failedAt: "2026-05-22T10:02:00.000Z",
+    error: "migration failed",
+  };
+}
+
+function createAcceptanceReport(
+  evidencePath: string,
+  generatedAt = "2026-05-22T10:02:00.000Z",
+) {
+  return buildAcceptanceReport(
+    [
+      {
+        id: "target-resource:demo-skill",
+        kind: "target_resource_detected",
+        status: "passed",
+        title: "Target skill detected",
+        description: "Demo Skill is discoverable in the target platform.",
+        evidence: [evidencePath],
+        remediation: [
+          {
+            type: "open_target_resource",
+            label: "Open Demo Skill",
+            resourceId: "demo-skill",
+          },
+        ],
+      },
+    ],
+    new Date(generatedAt),
+  );
 }
 
 function createApplyPlatformManager(
@@ -68,10 +108,15 @@ function createApplyPlatformManager(
   };
 }
 
+interface TestAcceptanceService {
+  runAcceptance(record: ChangeRecord): Promise<AcceptanceReport>;
+}
+
 function buildChangeTestApp(
   options: {
     store?: ChangeStore;
     platformManager?: Partial<PlatformManager>;
+    acceptanceService?: TestAcceptanceService;
   } = {},
 ) {
   const app = Fastify();
@@ -80,6 +125,7 @@ function buildChangeTestApp(
   registerChangeRoutes(app, {
     platformManager: (options.platformManager ?? {}) as PlatformManager,
     changeStore: store,
+    acceptanceService: options.acceptanceService,
   });
 
   return { app, store };
@@ -127,6 +173,150 @@ describe("change routes", () => {
 
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({ message: "Unknown change: missing" });
+  });
+
+  it("returns acceptance reports for completed changes", async () => {
+    const store = new ChangeStore({ rootDir });
+    const acceptance = createAcceptanceReport("/tmp/demo");
+    await store.writeRecord({
+      ...createCompletedChange("/tmp/demo", "/tmp/backup"),
+      acceptance,
+    });
+    const { app } = buildChangeTestApp({ store });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/changes/chg_route/acceptance",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(acceptance);
+  });
+
+  it("returns 404 for unknown or missing acceptance reports", async () => {
+    const { app, store } = buildChangeTestApp();
+
+    const unknownResponse = await app.inject({
+      method: "GET",
+      url: "/changes/missing/acceptance",
+    });
+
+    expect(unknownResponse.statusCode).toBe(404);
+    expect(unknownResponse.json()).toEqual({
+      message: "Unknown change: missing",
+    });
+
+    await store.writeRecord(createCompletedChange("/tmp/demo", "/tmp/backup"));
+
+    const missingReportResponse = await app.inject({
+      method: "GET",
+      url: "/changes/chg_route/acceptance",
+    });
+
+    expect(missingReportResponse.statusCode).toBe(404);
+    expect(missingReportResponse.json()).toEqual({
+      message: "Change chg_route has no acceptance report.",
+    });
+  });
+
+  it("reruns acceptance for completed changes and persists the report", async () => {
+    const store = new ChangeStore({ rootDir });
+    const oldAcceptance = createAcceptanceReport(
+      "/tmp/old-demo",
+      "2026-05-22T10:02:00.000Z",
+    );
+    const acceptance = createAcceptanceReport(
+      "/tmp/new-demo",
+      "2026-05-22T10:03:00.000Z",
+    );
+    let receivedRecord: ChangeRecord | undefined;
+    const acceptanceService: TestAcceptanceService = {
+      async runAcceptance(record) {
+        receivedRecord = record;
+
+        return acceptance;
+      },
+    };
+    await store.writeRecord({
+      ...createCompletedChange("/tmp/demo", "/tmp/backup"),
+      acceptance: oldAcceptance,
+    });
+    const { app } = buildChangeTestApp({ store, acceptanceService });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/changes/chg_route/acceptance/run",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(acceptance);
+    expect(receivedRecord).toMatchObject({
+      id: "chg_route",
+      status: "completed",
+      acceptance: oldAcceptance,
+    });
+    await expect(store.getRecord("chg_route")).resolves.toMatchObject({
+      id: "chg_route",
+      acceptance,
+    });
+  });
+
+  it("rejects acceptance reruns for non-completed changes", async () => {
+    const store = new ChangeStore({ rootDir });
+    let runCalled = false;
+    const acceptanceService: TestAcceptanceService = {
+      async runAcceptance() {
+        runCalled = true;
+
+        return createAcceptanceReport("/tmp/demo");
+      },
+    };
+    await store.writeRecord(createFailedChange("/tmp/demo", "/tmp/backup"));
+    const { app } = buildChangeTestApp({ store, acceptanceService });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/changes/chg_route/acceptance/run",
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      message: "Change chg_route is not completed.",
+    });
+    expect(runCalled).toBe(false);
+  });
+
+  it("returns 404 for unknown acceptance reruns", async () => {
+    const acceptanceService: TestAcceptanceService = {
+      async runAcceptance() {
+        return createAcceptanceReport("/tmp/demo");
+      },
+    };
+    const { app } = buildChangeTestApp({ acceptanceService });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/changes/missing/acceptance/run",
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ message: "Unknown change: missing" });
+  });
+
+  it("returns 503 when rerunning acceptance without a service", async () => {
+    const store = new ChangeStore({ rootDir });
+    await store.writeRecord(createCompletedChange("/tmp/demo", "/tmp/backup"));
+    const { app } = buildChangeTestApp({ store });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/changes/chg_route/acceptance/run",
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      message: "Acceptance service is not available.",
+    });
   });
 
   it("applies governed migration requests", async () => {
