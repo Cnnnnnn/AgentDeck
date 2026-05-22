@@ -114,13 +114,18 @@ function createSnapshot(
   };
 }
 
-function createService(snapshot: PlatformDetailSnapshot) {
+function createService(
+  snapshot: PlatformDetailSnapshot,
+  options: {
+    commandResolver?: (command: string) => Promise<boolean>;
+  } = {},
+) {
   const platformManager = {
     getPlatformSnapshot: vi.fn().mockResolvedValue(snapshot),
   } as unknown as PlatformManager;
 
   return {
-    service: new MigrationAcceptanceService({ platformManager }),
+    service: new MigrationAcceptanceService({ platformManager, ...options }),
     platformManager,
   };
 }
@@ -495,6 +500,7 @@ describe("MigrationAcceptanceService", () => {
   });
 
   it("warns when an MCP command is not resolvable", async () => {
+    const commandResolver = vi.fn(async (_command: string) => false);
     const snapshot = createSnapshot({
       mcps: [
         createMcp({
@@ -510,12 +516,15 @@ describe("MigrationAcceptanceService", () => {
         ),
       ],
     });
-    const { service } = createService(snapshot);
+    const { service } = createService(snapshot, { commandResolver });
 
     const report = await service.runAcceptance(
       createRecord([{ kind: "mcp", id: "search-mcp" }]),
     );
 
+    expect(commandResolver).toHaveBeenCalledWith(
+      "agentdeck-command-that-should-not-exist",
+    );
     expect(findCheck(report.checks, "mcp_lightweight_startable")).toMatchObject({
       status: "warning",
       remediation: [
@@ -524,6 +533,69 @@ describe("MigrationAcceptanceService", () => {
           label: "Review MCP command config",
           configKey: "mcpServers.local.command",
         },
+      ],
+    });
+  });
+
+  it("passes command validation when an injected resolver resolves the command", async () => {
+    const commandResolver = vi.fn(async (_command: string) => true);
+    const snapshot = createSnapshot({
+      mcps: [
+        createMcp({
+          rawConfigRef: "mcpServers.local",
+          configHints: [],
+          configRequirements: [],
+        }),
+      ],
+      config: [
+        createConfig("mcpServers.local.command", "agentdeck-local-mcp"),
+      ],
+    });
+    const { service } = createService(snapshot, { commandResolver });
+
+    const report = await service.runAcceptance(
+      createRecord([{ kind: "mcp", id: "search-mcp" }]),
+    );
+
+    expect(commandResolver).toHaveBeenCalledWith("agentdeck-local-mcp");
+    expect(findCheck(report.checks, "mcp_lightweight_startable")).toMatchObject({
+      status: "passed",
+      evidence: [
+        "mcpServers.local.command in /tmp/codex/config.toml resolves through the configured command resolver",
+      ],
+    });
+  });
+
+  it("handles Codex-style quoted MCP raw config refs with injected command resolution", async () => {
+    const commandResolver = vi.fn(async (_command: string) => true);
+    const snapshot = createSnapshot({
+      mcps: [
+        createMcp({
+          id: "banking-fe-mcp",
+          name: "Banking FE MCP",
+          rawConfigRef: "mcp_servers.\"Banking FE MCP\"",
+          configHints: [],
+          configRequirements: [],
+        }),
+      ],
+      config: [
+        createConfig(
+          "mcp_servers.\"Banking FE MCP\".command",
+          "banking-fe-mcp",
+        ),
+      ],
+    });
+    const { service } = createService(snapshot, { commandResolver });
+
+    const report = await service.runAcceptance(
+      createRecord([{ kind: "mcp", id: "banking-fe-mcp" }]),
+    );
+
+    expect(commandResolver).toHaveBeenCalledWith("banking-fe-mcp");
+    expect(findCheck(report.checks, "mcp_lightweight_startable")).toMatchObject({
+      status: "passed",
+      evidence: [
+        "mcp_servers.\"Banking FE MCP\".command in /tmp/codex/config.toml resolves through the configured command resolver",
       ],
     });
   });

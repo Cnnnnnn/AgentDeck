@@ -14,8 +14,11 @@ import type {
 } from "@ai-platform-manager/core";
 import { buildAcceptanceReport } from "@ai-platform-manager/core";
 
+type CommandResolver = (command: string) => Promise<boolean>;
+
 interface MigrationAcceptanceServiceOptions {
   platformManager: PlatformManager;
+  commandResolver?: CommandResolver;
 }
 
 type ConfigLookup = Map<string, ConfigEntry[]>;
@@ -24,9 +27,11 @@ const CONFIG_PROTOCOLS = new Set(["http:", "https:"]);
 
 export class MigrationAcceptanceService {
   private readonly platformManager: PlatformManager;
+  private readonly commandResolver: CommandResolver;
 
   constructor(options: MigrationAcceptanceServiceOptions) {
     this.platformManager = options.platformManager;
+    this.commandResolver = options.commandResolver ?? resolveCommandOnHostPath;
   }
 
   async runAcceptance(record: ChangeRecord): Promise<AcceptanceReport> {
@@ -51,7 +56,13 @@ export class MigrationAcceptanceService {
       }
 
       checks.push(createMcpConfigParseableCheck(item));
-      checks.push(await createMcpLightweightStartableCheck(snapshot, item));
+      checks.push(
+        await createMcpLightweightStartableCheck(
+          snapshot,
+          item,
+          this.commandResolver,
+        ),
+      );
     }
 
     return buildAcceptanceReport(checks);
@@ -197,6 +208,7 @@ function createMcpConfigParseableCheck(item: ExtensionItem): AcceptanceCheck {
 async function createMcpLightweightStartableCheck(
   snapshot: PlatformDetailSnapshot,
   item: ExtensionItem,
+  commandResolver: CommandResolver,
 ): Promise<AcceptanceCheck> {
   const rawConfigRef = item.rawConfigRef ?? `mcpServers.${item.id}`;
   const urlEntry = findConfigEntry(snapshot.config, `${rawConfigRef}.url`);
@@ -207,7 +219,7 @@ async function createMcpLightweightStartableCheck(
   }
 
   if (commandEntry) {
-    return createMcpCommandCheck(item, commandEntry);
+    return createMcpCommandCheck(item, commandEntry, commandResolver);
   }
 
   return {
@@ -288,9 +300,12 @@ function createMcpUrlCheck(
 async function createMcpCommandCheck(
   item: ExtensionItem,
   entry: ConfigEntry,
+  commandResolver: CommandResolver,
 ): Promise<AcceptanceCheck> {
   const command = entry.valuePreview.trim();
-  const commandFound = await isCommandResolvable(command);
+  const commandFound = command.length > 0
+    ? await commandResolver(command)
+    : false;
 
   if (commandFound) {
     return {
@@ -299,7 +314,9 @@ async function createMcpCommandCheck(
       status: "passed",
       title: `MCP command visible for ${item.name}`,
       description: `${item.name} exposes a command that is resolvable without starting the MCP process.`,
-      evidence: [`${entry.key} in ${entry.originFile} resolves on this machine`],
+      evidence: [
+        `${entry.key} in ${entry.originFile} resolves through the configured command resolver`,
+      ],
       remediation: [],
     };
   }
@@ -351,6 +368,8 @@ function findMatchingConfigEntries(
   const normalizedKey = normalizeConfigKey(key);
   const matches: ConfigEntry[] = [];
 
+  // Plan-required: actual platform config keys may wrap required keys with
+  // cross-platform prefixes, suffixes, or nesting.
   for (const [candidateKey, entries] of lookup) {
     if (
       candidateKey === normalizedKey
@@ -371,7 +390,7 @@ function findConfigEntry(
   return config.find((entry) => entry.key === key);
 }
 
-async function isCommandResolvable(command: string): Promise<boolean> {
+async function resolveCommandOnHostPath(command: string): Promise<boolean> {
   if (!command) {
     return false;
   }
