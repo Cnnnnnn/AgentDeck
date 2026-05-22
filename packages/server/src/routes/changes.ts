@@ -7,7 +7,10 @@ import {
 import type { FastifyInstance } from "fastify";
 
 import type { ChangeStore } from "../services/change-store.js";
-import { GovernedMigrationService } from "../services/governed-migration-service.js";
+import {
+  buildAcceptanceExecutionWarning,
+  GovernedMigrationService,
+} from "../services/governed-migration-service.js";
 import type { MigrationAcceptanceService } from "../services/migration-acceptance-service.js";
 
 interface RegisterChangeRoutesOptions {
@@ -201,9 +204,24 @@ export function registerChangeRoutes(
       return { message: "Acceptance service is not available." };
     }
 
-    const acceptance = await options.acceptanceService.runAcceptance(record);
+    const acceptance = await options.acceptanceService.runAcceptance(record)
+      .catch((error) => buildAcceptanceExecutionWarning(record, error));
+    const latestRecord = await options.changeStore.getRecord(params.id).catch(() => null);
+
+    if (!latestRecord) {
+      reply.code(404);
+
+      return { message: `Unknown change: ${params.id}` };
+    }
+
+    if (latestRecord.status !== "completed") {
+      reply.code(409);
+
+      return { message: `Change ${params.id} is not completed.` };
+    }
+
     await options.changeStore.writeRecord({
-      ...record,
+      ...latestRecord,
       acceptance,
     });
 

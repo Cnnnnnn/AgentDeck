@@ -261,6 +261,96 @@ describe("change routes", () => {
     });
   });
 
+  it("persists a warning report when rerun acceptance execution fails", async () => {
+    const store = new ChangeStore({ rootDir });
+    const acceptanceService: TestAcceptanceService = {
+      async runAcceptance() {
+        throw new Error("acceptance scanner unavailable");
+      },
+    };
+    await store.writeRecord(createCompletedChange("/tmp/demo", "/tmp/backup"));
+    const { app } = buildChangeTestApp({ store, acceptanceService });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/changes/chg_route/acceptance/run",
+    });
+    const body = response.json<AcceptanceReport>();
+
+    expect(response.statusCode).toBe(200);
+    expect(body).toMatchObject({
+      status: "warning",
+      generatedAt: expect.any(String),
+      summary: {
+        passed: 0,
+        warning: 1,
+        failed: 0,
+        skipped: 0,
+        total: 1,
+      },
+      checks: [
+        expect.objectContaining({
+          id: "acceptance-execution:chg_route",
+          kind: "target_resource_detected",
+          status: "warning",
+          title: "验收执行未完成",
+          description: "迁移写入已完成，但验收扫描执行失败。",
+          evidence: [expect.stringContaining("acceptance scanner unavailable")],
+          remediation: [{ type: "rerun_acceptance", label: "重新验收" }],
+        }),
+      ],
+    });
+    await expect(store.getRecord("chg_route")).resolves.toMatchObject({
+      id: "chg_route",
+      status: "completed",
+      acceptance: body,
+    });
+  });
+
+  it("does not overwrite concurrent status changes after acceptance completes", async () => {
+    const store = new ChangeStore({ rootDir });
+    const oldAcceptance = createAcceptanceReport(
+      "/tmp/old-demo",
+      "2026-05-22T10:02:00.000Z",
+    );
+    const acceptance = createAcceptanceReport(
+      "/tmp/new-demo",
+      "2026-05-22T10:03:00.000Z",
+    );
+    const acceptanceService: TestAcceptanceService = {
+      async runAcceptance(record) {
+        await store.writeRecord({
+          ...record,
+          status: "rolled_back",
+          rolledBackAt: "2026-05-22T10:04:00.000Z",
+        });
+
+        return acceptance;
+      },
+    };
+    await store.writeRecord({
+      ...createCompletedChange("/tmp/demo", "/tmp/backup"),
+      acceptance: oldAcceptance,
+    });
+    const { app } = buildChangeTestApp({ store, acceptanceService });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/changes/chg_route/acceptance/run",
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      message: "Change chg_route is not completed.",
+    });
+    await expect(store.getRecord("chg_route")).resolves.toMatchObject({
+      id: "chg_route",
+      status: "rolled_back",
+      rolledBackAt: "2026-05-22T10:04:00.000Z",
+      acceptance: oldAcceptance,
+    });
+  });
+
   it("rejects acceptance reruns for non-completed changes", async () => {
     const store = new ChangeStore({ rootDir });
     let runCalled = false;

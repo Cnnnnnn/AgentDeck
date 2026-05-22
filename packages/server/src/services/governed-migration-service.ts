@@ -199,7 +199,7 @@ export class GovernedMigrationService {
   }
 }
 
-function buildAcceptanceExecutionWarning(
+export function buildAcceptanceExecutionWarning(
   record: ChangeRecord,
   error: unknown,
 ): AcceptanceReport {
