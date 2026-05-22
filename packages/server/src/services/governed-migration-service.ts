@@ -36,6 +36,11 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Migration failed.";
 }
 
+function getFailedMigrationResultMessage(result: MigrationResult) {
+  const summary = result.summary.trim();
+  return summary.length > 0 ? summary : "Migration failed.";
+}
+
 function assertSingleRouteContext(requests: MigrationRequest[]) {
   if (requests.length === 0) {
     throw new Error("At least one migration request is required.");
@@ -114,12 +119,18 @@ export class GovernedMigrationService {
     await this.changeStore.writeRecord(baseRecord);
 
     const results: MigrationResult[] = [];
+    let completedRecordBeforeAcceptance: ChangeRecord;
     try {
       for (const { request } of prepared) {
-        results.push(await this.platformManager.migrate(request));
+        const result = await this.platformManager.migrate(request);
+        results.push(result);
+
+        if (!result.success) {
+          throw new Error(getFailedMigrationResultMessage(result));
+        }
       }
 
-      const completedRecordBeforeAcceptance: ChangeRecord = {
+      completedRecordBeforeAcceptance = {
         ...baseRecord,
         status: "completed",
         completedAt: new Date().toISOString(),
@@ -128,15 +139,7 @@ export class GovernedMigrationService {
           baseRecord.backupFiles,
         ),
       };
-      const completedRecord = await this.attachAcceptance(
-        completedRecordBeforeAcceptance,
-      );
-      await this.changeStore.writeRecord(completedRecord);
-
-      return {
-        change: completedRecord,
-        results,
-      };
+      await this.changeStore.writeRecord(completedRecordBeforeAcceptance);
     } catch (error) {
       const failedRecord: ChangeRecord = {
         ...baseRecord,
@@ -148,6 +151,18 @@ export class GovernedMigrationService {
       await this.changeStore.writeRecord(failedRecord);
       throw error;
     }
+
+    const completedRecord = await this.attachAcceptance(
+      completedRecordBeforeAcceptance,
+    );
+    if (completedRecord !== completedRecordBeforeAcceptance) {
+      await this.changeStore.writeRecord(completedRecord);
+    }
+
+    return {
+      change: completedRecord,
+      results,
+    };
   }
 
   private async attachAcceptance(record: ChangeRecord): Promise<ChangeRecord> {

@@ -149,7 +149,7 @@ interface TestAcceptanceService {
   runAcceptance(record: ChangeRecord): Promise<AcceptanceReport>;
 }
 
-function createPassingAcceptanceReport() {
+function createPassingAcceptanceReport(evidencePath: string) {
   return buildAcceptanceReport(
     [
       {
@@ -158,7 +158,7 @@ function createPassingAcceptanceReport() {
         status: "passed",
         title: "Target skill detected",
         description: "Demo Skill is discoverable in the target platform.",
-        evidence: [createdSkillPath],
+        evidence: [evidencePath],
         remediation: [
           {
             type: "open_target_resource",
@@ -268,7 +268,8 @@ describe("GovernedMigrationService", () => {
   it("attaches injected acceptance reports to completed migration records", async () => {
     const target = new TargetAdapter(configPath, createdSkillPath);
     const store = new ChangeStore({ rootDir });
-    const acceptance = createPassingAcceptanceReport();
+    const writeRecord = vi.spyOn(store, "writeRecord");
+    const acceptance = createPassingAcceptanceReport(createdSkillPath);
     const acceptanceService: TestAcceptanceService = {
       runAcceptance: vi.fn(async (record) => {
         expect(record).toMatchObject({
@@ -294,6 +295,13 @@ describe("GovernedMigrationService", () => {
     });
 
     expect(acceptanceService.runAcceptance).toHaveBeenCalledTimes(1);
+    expect(writeRecord.mock.calls.map(([record]) => record.status)).toEqual([
+      "pending",
+      "completed",
+      "completed",
+    ]);
+    expect(writeRecord.mock.calls[1]?.[0].acceptance).toBeUndefined();
+    expect(writeRecord.mock.calls[2]?.[0].acceptance).toEqual(acceptance);
     expect(result.change.acceptance?.status).toBe("passed");
     expect(result.change.acceptance).toEqual(acceptance);
 
@@ -344,7 +352,9 @@ describe("GovernedMigrationService", () => {
 
   it("records failed changes without hiding the error", async () => {
     const acceptanceService: TestAcceptanceService = {
-      runAcceptance: vi.fn(async () => createPassingAcceptanceReport()),
+      runAcceptance: vi.fn(async () =>
+        createPassingAcceptanceReport(createdSkillPath),
+      ),
     };
     const { service } = createService(
       new TargetAdapter(configPath, createdSkillPath, true),
@@ -373,6 +383,48 @@ describe("GovernedMigrationService", () => {
       error: "target write failed",
     });
     expect(records[0]?.failedAt).toEqual(expect.any(String));
+    expect(records[0]?.acceptance).toBeUndefined();
+  });
+
+  it("records false migration results as failed changes", async () => {
+    const target = new TargetAdapter(configPath, createdSkillPath);
+    vi.spyOn(target, "migrate").mockResolvedValueOnce({
+      success: false,
+      summary: "blocked",
+      changedFiles: [configPath],
+    });
+    const acceptanceService: TestAcceptanceService = {
+      runAcceptance: vi.fn(async () =>
+        createPassingAcceptanceReport(createdSkillPath),
+      ),
+    };
+    const { service } = createService(
+      target,
+      new ChangeStore({ rootDir }),
+      acceptanceService,
+    );
+
+    await expect(
+      service.applyMigration({
+        requests: [
+          {
+            sourcePlatform: "cursor",
+            targetPlatform: "codex",
+            kind: "skill",
+            itemId: "demo-skill",
+          },
+        ],
+      }),
+    ).rejects.toThrow("blocked");
+
+    expect(acceptanceService.runAcceptance).not.toHaveBeenCalled();
+
+    const records = await new ChangeStore({ rootDir }).listRecords(10);
+    expect(records[0]).toMatchObject({
+      status: "failed",
+      changedFiles: [configPath],
+      error: "blocked",
+    });
     expect(records[0]?.acceptance).toBeUndefined();
   });
 
