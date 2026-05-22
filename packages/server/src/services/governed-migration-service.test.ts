@@ -4,10 +4,12 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  AcceptanceReport,
   ApplyPlan,
   ApplyResult,
   BuildApplyPlanInput,
   BuildMigrationPlanInput,
+  ChangeRecord,
   ConfigEntry,
   ExtensionItem,
   ExtensionKind,
@@ -17,7 +19,7 @@ import type {
   PlatformAdapter,
   PlatformResourceStats,
 } from "@ai-platform-manager/core";
-import { PlatformManager } from "@ai-platform-manager/core";
+import { buildAcceptanceReport, PlatformManager } from "@ai-platform-manager/core";
 
 import { ChangeStore } from "./change-store.js";
 import { GovernedMigrationService } from "./governed-migration-service.js";
@@ -143,11 +145,43 @@ let rootDir: string;
 let configPath: string;
 let createdSkillPath: string;
 
-function createService(target: TargetAdapter, store = new ChangeStore({ rootDir })) {
+interface TestAcceptanceService {
+  runAcceptance(record: ChangeRecord): Promise<AcceptanceReport>;
+}
+
+function createPassingAcceptanceReport() {
+  return buildAcceptanceReport(
+    [
+      {
+        id: "target-resource:demo-skill",
+        kind: "target_resource_detected",
+        status: "passed",
+        title: "Target skill detected",
+        description: "Demo Skill is discoverable in the target platform.",
+        evidence: [createdSkillPath],
+        remediation: [
+          {
+            type: "open_target_resource",
+            label: "Open Demo Skill",
+            resourceId: "demo-skill",
+          },
+        ],
+      },
+    ],
+    new Date("2026-01-01T00:00:00.000Z"),
+  );
+}
+
+function createService(
+  target: TargetAdapter,
+  store = new ChangeStore({ rootDir }),
+  acceptanceService?: TestAcceptanceService,
+) {
   return {
     service: new GovernedMigrationService({
       platformManager: new PlatformManager([new SourceAdapter(), target]),
       changeStore: store,
+      acceptanceService,
     }),
     store,
   };
@@ -231,9 +265,91 @@ describe("GovernedMigrationService", () => {
     });
   });
 
+  it("attaches injected acceptance reports to completed migration records", async () => {
+    const target = new TargetAdapter(configPath, createdSkillPath);
+    const store = new ChangeStore({ rootDir });
+    const acceptance = createPassingAcceptanceReport();
+    const acceptanceService: TestAcceptanceService = {
+      runAcceptance: vi.fn(async (record) => {
+        expect(record).toMatchObject({
+          status: "completed",
+          changedFiles: [configPath, createdSkillPath],
+        });
+        expect(record.acceptance).toBeUndefined();
+
+        return acceptance;
+      }),
+    };
+    const { service } = createService(target, store, acceptanceService);
+
+    const result = await service.applyMigration({
+      requests: [
+        {
+          sourcePlatform: "cursor",
+          targetPlatform: "codex",
+          kind: "skill",
+          itemId: "demo-skill",
+        },
+      ],
+    });
+
+    expect(acceptanceService.runAcceptance).toHaveBeenCalledTimes(1);
+    expect(result.change.acceptance?.status).toBe("passed");
+    expect(result.change.acceptance).toEqual(acceptance);
+
+    const persistedRecord = await store.getRecord(result.change.id);
+    expect(persistedRecord.acceptance?.status).toBe("passed");
+    expect(persistedRecord.acceptance).toEqual(acceptance);
+  });
+
+  it("keeps completed migrations successful when acceptance execution fails", async () => {
+    const target = new TargetAdapter(configPath, createdSkillPath);
+    const store = new ChangeStore({ rootDir });
+    const acceptanceService: TestAcceptanceService = {
+      runAcceptance: vi.fn(async () => {
+        throw new Error("acceptance scanner unavailable");
+      }),
+    };
+    const { service } = createService(target, store, acceptanceService);
+
+    const result = await service.applyMigration({
+      requests: [
+        {
+          sourcePlatform: "cursor",
+          targetPlatform: "codex",
+          kind: "skill",
+          itemId: "demo-skill",
+        },
+      ],
+    });
+
+    expect(result.change.status).toBe("completed");
+    expect(result.change.acceptance?.status).toBe("warning");
+    expect(result.change.acceptance?.checks).toEqual([
+      expect.objectContaining({
+        id: `acceptance-execution:${result.change.id}`,
+        kind: "target_resource_detected",
+        status: "warning",
+        title: "验收执行未完成",
+        description: "迁移写入已完成，但验收扫描执行失败。",
+        evidence: [expect.stringContaining("acceptance scanner unavailable")],
+        remediation: [{ type: "rerun_acceptance", label: "重新验收" }],
+      }),
+    ]);
+
+    const persistedRecord = await store.getRecord(result.change.id);
+    expect(persistedRecord.status).toBe("completed");
+    expect(persistedRecord.acceptance).toEqual(result.change.acceptance);
+  });
+
   it("records failed changes without hiding the error", async () => {
+    const acceptanceService: TestAcceptanceService = {
+      runAcceptance: vi.fn(async () => createPassingAcceptanceReport()),
+    };
     const { service } = createService(
       new TargetAdapter(configPath, createdSkillPath, true),
+      new ChangeStore({ rootDir }),
+      acceptanceService,
     );
 
     await expect(
@@ -249,12 +365,15 @@ describe("GovernedMigrationService", () => {
       }),
     ).rejects.toThrow("target write failed");
 
+    expect(acceptanceService.runAcceptance).not.toHaveBeenCalled();
+
     const records = await new ChangeStore({ rootDir }).listRecords(10);
     expect(records[0]).toMatchObject({
       status: "failed",
       error: "target write failed",
     });
     expect(records[0]?.failedAt).toEqual(expect.any(String));
+    expect(records[0]?.acceptance).toBeUndefined();
   });
 
   it("rejects migration plans with conflicts before writing or migrating", async () => {

@@ -1,4 +1,5 @@
 import type {
+  AcceptanceReport,
   ChangeRecord,
   ChangeResource,
   GovernedMigrationApplyRequest,
@@ -8,12 +9,18 @@ import type {
   MigrationResult,
   PlatformManager,
 } from "@ai-platform-manager/core";
+import { buildAcceptanceReport } from "@ai-platform-manager/core";
 
 import type { ChangeStore } from "./change-store.js";
+
+interface MigrationAcceptanceRunner {
+  runAcceptance(record: ChangeRecord): Promise<AcceptanceReport>;
+}
 
 interface GovernedMigrationServiceOptions {
   platformManager: PlatformManager;
   changeStore: ChangeStore;
+  acceptanceService?: MigrationAcceptanceRunner;
 }
 
 interface PreparedMigration {
@@ -59,10 +66,12 @@ function toChangeResource(plan: MigrationPlan): ChangeResource {
 export class GovernedMigrationService {
   private readonly platformManager: PlatformManager;
   private readonly changeStore: ChangeStore;
+  private readonly acceptanceService?: MigrationAcceptanceRunner;
 
   constructor(options: GovernedMigrationServiceOptions) {
     this.platformManager = options.platformManager;
     this.changeStore = options.changeStore;
+    this.acceptanceService = options.acceptanceService;
   }
 
   async applyMigration(
@@ -110,7 +119,7 @@ export class GovernedMigrationService {
         results.push(await this.platformManager.migrate(request));
       }
 
-      const completedRecord: ChangeRecord = {
+      const completedRecordBeforeAcceptance: ChangeRecord = {
         ...baseRecord,
         status: "completed",
         completedAt: new Date().toISOString(),
@@ -119,6 +128,9 @@ export class GovernedMigrationService {
           baseRecord.backupFiles,
         ),
       };
+      const completedRecord = await this.attachAcceptance(
+        completedRecordBeforeAcceptance,
+      );
       await this.changeStore.writeRecord(completedRecord);
 
       return {
@@ -138,6 +150,24 @@ export class GovernedMigrationService {
     }
   }
 
+  private async attachAcceptance(record: ChangeRecord): Promise<ChangeRecord> {
+    if (!this.acceptanceService) {
+      return record;
+    }
+
+    try {
+      return {
+        ...record,
+        acceptance: await this.acceptanceService.runAcceptance(record),
+      };
+    } catch (error) {
+      return {
+        ...record,
+        acceptance: buildAcceptanceExecutionWarning(record, error),
+      };
+    }
+  }
+
   private async prepareMigrations(
     requests: MigrationRequest[],
   ): Promise<PreparedMigration[]> {
@@ -152,4 +182,29 @@ export class GovernedMigrationService {
 
     return prepared;
   }
+}
+
+function buildAcceptanceExecutionWarning(
+  record: ChangeRecord,
+  error: unknown,
+): AcceptanceReport {
+  return buildAcceptanceReport([
+    {
+      id: `acceptance-execution:${record.id}`,
+      kind: "target_resource_detected",
+      status: "warning",
+      title: "验收执行未完成",
+      description: "迁移写入已完成，但验收扫描执行失败。",
+      evidence: [getAcceptanceExecutionErrorMessage(error)],
+      remediation: [{ type: "rerun_acceptance", label: "重新验收" }],
+    },
+  ]);
+}
+
+function getAcceptanceExecutionErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+
+  return "Unknown acceptance execution error.";
 }
