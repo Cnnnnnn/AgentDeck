@@ -305,3 +305,48 @@ export interface MigrationResult {
   summary: string;
   changedFiles: string[];
 }
+
+export type ChangeStatus = "pending" | "completed" | "failed" | "rolled_back";
+
+export interface ChangeResource {
+  kind: "skill" | "mcp";
+  id: string;
+  name?: string;
+}
+
+export interface BackupFileRecord {
+  originalPath: string;
+  backupPath?: string;
+  existedBefore: boolean;
+  sha256Before?: string;
+  sha256After?: string;
+}
+
+export interface ChangeRecord {
+  id: string;
+  type: "migration";
+  status: ChangeStatus;
+  createdAt: string;
+  completedAt?: string;
+  failedAt?: string;
+  rolledBackAt?: string;
+  sourcePlatform: string;
+  targetPlatform: string;
+  resources: ChangeResource[];
+  plannedFiles: {
+    create: string[];
+    modify: string[];
+  };
+  changedFiles: string[];
+  backupFiles: BackupFileRecord[];
+  error?: string;
+}
+
+export interface GovernedMigrationApplyRequest {
+  requests: MigrationRequest[];
+}
+
+export interface GovernedMigrationApplyResult {
+  change: ChangeRecord;
+  results: MigrationResult[];
+}

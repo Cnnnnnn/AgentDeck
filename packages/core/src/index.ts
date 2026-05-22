@@ -1,8 +1,12 @@
 export type {
   ApplyPlan,
   ApplyResult,
+  BackupFileRecord,
   BuildMigrationPlanInput,
   BuildResourceGraphInput,
+  ChangeRecord,
+  ChangeResource,
+  ChangeStatus,
   ConfigEntry,
   ConfigRef,
   ConfigRevealRequest,
@@ -14,6 +18,8 @@ export type {
   ExtensionKind,
   HealthReport,
   HealthReportSummary,
+  GovernedMigrationApplyRequest,
+  GovernedMigrationApplyResult,
   MigrationPlan,
   MigrationRequest,
   MigrationResult,
@@ -42,5 +48,9 @@ export type {
 export type { PlatformAdapter } from "./contracts/platform-adapter.js";
 export { buildHealthReport } from "./health/health-report-builder.js";
 export { buildResourceGraph } from "./graph/resource-graph-builder.js";
+export {
+  canRollbackChange,
+  getChangeResourceKey,
+} from "./changes/change-record.js";
 export { maskSecret } from "./masking/mask-secret.js";
 export { PlatformManager } from "./platforms/platform-manager.js";
