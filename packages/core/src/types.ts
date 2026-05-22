@@ -308,6 +308,59 @@ export interface MigrationResult {
 
 export type ChangeStatus = "pending" | "completed" | "failed" | "rolled_back";
 
+export type AcceptanceStatus =
+  | "passed"
+  | "warning"
+  | "failed"
+  | "skipped";
+
+export type AcceptanceCheckKind =
+  | "target_resource_detected"
+  | "required_config_satisfied"
+  | "mcp_config_parseable"
+  | "mcp_lightweight_startable"
+  | "distribution_baseline";
+
+export type AcceptanceRemediationActionType =
+  | "open_target_resource"
+  | "open_config"
+  | "copy_env_snippet"
+  | "rerun_acceptance"
+  | "open_distribution_notes";
+
+export interface AcceptanceRemediationAction {
+  type: AcceptanceRemediationActionType;
+  label: string;
+  resourceId?: string;
+  configKey?: string;
+  snippet?: string;
+}
+
+export interface AcceptanceCheck {
+  id: string;
+  kind: AcceptanceCheckKind;
+  status: AcceptanceStatus;
+  title: string;
+  description: string;
+  evidence: string[];
+  remediation: AcceptanceRemediationAction[];
+}
+
+export interface AcceptanceReportSummary {
+  passed: number;
+  warning: number;
+  failed: number;
+  skipped: number;
+  total: number;
+}
+
+export interface AcceptanceReport {
+  status: AcceptanceStatus;
+  generatedAt: string;
+  summary: AcceptanceReportSummary;
+  checks: AcceptanceCheck[];
+}
+
 export interface ChangeResource {
   kind: "skill" | "mcp";
   id: string;
@@ -339,6 +392,7 @@ export interface ChangeRecord {
   };
   changedFiles: string[];
   backupFiles: BackupFileRecord[];
+  acceptance?: AcceptanceReport;
   error?: string;
 }
 

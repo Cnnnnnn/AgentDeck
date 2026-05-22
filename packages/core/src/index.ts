@@ -1,4 +1,11 @@
 export type {
+  AcceptanceCheck,
+  AcceptanceCheckKind,
+  AcceptanceRemediationAction,
+  AcceptanceRemediationActionType,
+  AcceptanceReport,
+  AcceptanceReportSummary,
+  AcceptanceStatus,
   ApplyPlan,
   ApplyResult,
   BackupFileRecord,
@@ -48,6 +55,11 @@ export type {
 export type { PlatformAdapter } from "./contracts/platform-adapter.js";
 export { buildHealthReport } from "./health/health-report-builder.js";
 export { buildResourceGraph } from "./graph/resource-graph-builder.js";
+export {
+  buildAcceptanceReport,
+  getAcceptanceReportStatus,
+  summarizeAcceptanceChecks,
+} from "./acceptance/acceptance-report.js";
 export {
   canRollbackChange,
   getChangeResourceKey,
