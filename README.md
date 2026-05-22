@@ -221,6 +221,7 @@ pnpm tauri:dev
 - `平台设置`：查看平台级配置与配置路径
 - `脱敏管理`：统一管理敏感字段，支持查看明文与复制明文
 - `迁移接入`：支持多选 Skill/MCP/插件子资源迁移，展示目标已有状态、依赖闭包和相关健康诊断
+- `变更中心`：迁移执行会生成本机 ChangeRecord，写入前备份到 `~/.agentdeck/backups/<changeId>/`，记录保存到 `~/.agentdeck/changes/<changeId>.json`。迁移页会展示最近变更和 completed 变更的回滚入口
 3. 右侧检查器可查看当前资源详情与关联配置
 
 Resource Graph 同时作为 CLI/API/Tauri/Web 能力提供，UI 中的 `资源图谱` 和迁移闭包提示都基于这套关系数据。
@@ -254,3 +255,5 @@ pnpm build
 - 环境变量收集支持多来源（shell 配置、`.env`、部分 key-store/json 文件）
 - 本地 HTTP 服务只默认允许 `localhost/127.0.0.1:5173` 作为浏览器 Origin；所有 POST 写入和敏感配置 reveal 还需要 `x-agentdeck-session` 会话头，降低恶意本地网页跨端口触发写入或读取明文的风险
 - 配置列表接口只返回脱敏值；明文仅在用户点击查看或复制时通过受保护的 reveal 接口临时读取
+- 配置变更中心 V1 只接管迁移写入；备份永久保存在本机 `~/.agentdeck/backups`，不会上传或通过 API 返回备份内容
+- Tauri 直连模式暂不支持配置变更中心 V1；当前 V1 覆盖 Web/Electron 的 HTTP 本地服务路径，Tauri 后续需要补 CLI/Rust command parity
