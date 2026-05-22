@@ -45,12 +45,21 @@ export function buildAcceptanceReport(
   checks: AcceptanceCheck[],
   generatedAt: Date = new Date(),
 ): AcceptanceReport {
-  const summary = summarizeAcceptanceChecks(checks);
+  const snapshotChecks = snapshotAcceptanceChecks(checks);
+  const summary = summarizeAcceptanceChecks(snapshotChecks);
 
   return {
     status: getAcceptanceReportStatus(summary),
     generatedAt: generatedAt.toISOString(),
     summary,
-    checks,
+    checks: snapshotChecks,
   };
+}
+
+function snapshotAcceptanceChecks(checks: AcceptanceCheck[]): AcceptanceCheck[] {
+  return checks.map((check) => ({
+    ...check,
+    evidence: [...check.evidence],
+    remediation: check.remediation.map((action) => ({ ...action })),
+  }));
 }

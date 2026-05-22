@@ -110,4 +110,56 @@ describe("buildAcceptanceReport", () => {
       checks,
     });
   });
+
+  it("snapshots checks so later caller mutations cannot drift the report", () => {
+    const check = createCheck("passed", "passed");
+    check.evidence.push("Target resource exists");
+    check.remediation.push({
+      type: "open_config",
+      label: "Open config",
+      configKey: "MCP_CONFIG",
+    });
+
+    const checks = [check];
+    const report = buildAcceptanceReport(
+      checks,
+      new Date("2026-05-23T01:02:03.000Z"),
+    );
+
+    checks.push(createCheck("failed", "failed"));
+    check.status = "failed";
+    check.evidence.push("Caller-side mutation");
+    check.remediation[0].label = "Mutated remediation";
+    check.remediation.push({
+      type: "rerun_acceptance",
+      label: "Rerun acceptance",
+    });
+
+    expect(report).toEqual({
+      status: "passed",
+      generatedAt: "2026-05-23T01:02:03.000Z",
+      summary: {
+        passed: 1,
+        warning: 0,
+        failed: 0,
+        skipped: 0,
+        total: 1,
+      },
+      checks: [
+        {
+          ...createCheck("passed", "passed"),
+          evidence: ["Target resource exists"],
+          remediation: [
+            {
+              type: "open_config",
+              label: "Open config",
+              configKey: "MCP_CONFIG",
+            },
+          ],
+        },
+      ],
+    });
+    expect(summarizeAcceptanceChecks(report.checks)).toEqual(report.summary);
+    expect(getAcceptanceReportStatus(report.summary)).toBe(report.status);
+  });
 });
