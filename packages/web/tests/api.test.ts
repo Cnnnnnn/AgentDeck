@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  AcceptanceReport,
   ChangeRecord,
   GovernedMigrationApplyResult,
   ResourceGraph,
@@ -51,6 +52,29 @@ const CHANGE_FIXTURE: ChangeRecord = {
       originalPath: "/tmp/codex/settings.json",
       backupPath: "/tmp/.agentdeck/backups/chg_test/settings.json",
       existedBefore: true,
+    },
+  ],
+};
+
+const ACCEPTANCE_REPORT_FIXTURE: AcceptanceReport = {
+  status: "passed",
+  generatedAt: "2026-05-22T10:02:00.000Z",
+  summary: {
+    passed: 1,
+    warning: 0,
+    failed: 0,
+    skipped: 0,
+    total: 1,
+  },
+  checks: [
+    {
+      id: "target-resource:demo-skill",
+      kind: "target_resource_detected",
+      status: "passed",
+      title: "Target resource detected",
+      description: "The migrated skill is present on the target platform.",
+      evidence: ["/tmp/codex/skills/demo-skill/SKILL.md"],
+      remediation: [],
     },
   ],
 };
@@ -132,6 +156,20 @@ describe("change APIs", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/changes?limit=10");
   });
 
+  it("gets change acceptance reports over HTTP", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ACCEPTANCE_REPORT_FIXTURE,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const api = await import("../src/lib/api.js");
+    await expect(api.getChangeAcceptance("chg_test")).resolves.toEqual(
+      ACCEPTANCE_REPORT_FIXTURE,
+    );
+    expect(fetchMock).toHaveBeenCalledWith("/api/changes/chg_test/acceptance");
+  });
+
   it("applies governed migrations with a session token", async () => {
     const fetchMock = vi
       .fn()
@@ -171,6 +209,38 @@ describe("change APIs", () => {
     );
   });
 
+  it("runs change acceptance with a session token", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ token: "session-token", headerName: "x-agentdeck-session" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ACCEPTANCE_REPORT_FIXTURE,
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const api = await import("../src/lib/api.js");
+    await expect(api.runChangeAcceptance("chg_test")).resolves.toEqual(
+      ACCEPTANCE_REPORT_FIXTURE,
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/session", {
+      cache: "no-store",
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/changes/chg_test/acceptance/run",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          "x-agentdeck-session": "session-token",
+        }),
+        body: JSON.stringify({}),
+      }),
+    );
+  });
+
   it("rolls back changes with a session token", async () => {
     const fetchMock = vi
       .fn()
@@ -200,8 +270,16 @@ describe("change APIs", () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
 
     const api = await import("../src/lib/api.js");
+    const errorMessage = "配置变更中心 V1 暂不支持 Tauri 直连模式。";
+
     await expect(api.listChanges()).rejects.toThrow(
-      "配置变更中心 V1 暂不支持 Tauri 直连模式。",
+      errorMessage,
+    );
+    await expect(api.getChangeAcceptance("chg_test")).rejects.toThrow(
+      errorMessage,
+    );
+    await expect(api.runChangeAcceptance("chg_test")).rejects.toThrow(
+      errorMessage,
     );
   });
 });

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AcceptanceReport,
   ApplyPlan,
   ApplyResult,
   BuildApplyPlanInput,
@@ -266,6 +267,19 @@ export async function listChanges(limit = 20) {
 export async function getChange(id: string) {
   assertChangeCenterHttpRuntime();
   return getJson<ChangeRecord>(`/changes/${encodeURIComponent(id)}`);
+}
+
+export async function getChangeAcceptance(id: string) {
+  assertChangeCenterHttpRuntime();
+  return getJson<AcceptanceReport>(`/changes/${encodeURIComponent(id)}/acceptance`);
+}
+
+export async function runChangeAcceptance(id: string) {
+  assertChangeCenterHttpRuntime();
+  return postJson<Record<string, never>, AcceptanceReport>(
+    `/changes/${encodeURIComponent(id)}/acceptance/run`,
+    {},
+  );
 }
 
 export async function applyGovernedMigration(input: GovernedMigrationApplyRequest) {
