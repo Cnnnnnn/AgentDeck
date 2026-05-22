@@ -11,15 +11,43 @@ const packageJson = JSON.parse(
 );
 
 const strict = process.argv.slice(2).includes("--strict");
-const expectedArtifactPaths = [
-  "packages/desktop/release/mac-arm64/AgentDeck.app",
-  "packages/desktop/release/mac-x64/AgentDeck.app",
-  "packages/desktop-tauri/src-tauri/target/release/bundle/dmg",
+const { version } = packageJson;
+const expectedArtifacts = [
+  {
+    id: "electron-app",
+    label: "Electron app bundle",
+    path: "packages/desktop/release/mac/AgentDeck.app",
+  },
+  {
+    id: "electron-dmg-arm64",
+    label: "Electron arm64 DMG",
+    path: `packages/desktop/release/AgentDeck-${version}-arm64.dmg`,
+  },
+  {
+    id: "electron-zip-arm64",
+    label: "Electron arm64 ZIP",
+    path: `packages/desktop/release/AgentDeck-${version}-arm64.zip`,
+  },
+  {
+    id: "electron-dmg-x64",
+    label: "Electron x64 DMG",
+    path: `packages/desktop/release/AgentDeck-${version}-x64.dmg`,
+  },
+  {
+    id: "electron-zip-x64",
+    label: "Electron x64 ZIP",
+    path: `packages/desktop/release/AgentDeck-${version}-x64.zip`,
+  },
+  {
+    id: "tauri-dmg-arm64",
+    label: "Tauri arm64 DMG",
+    path: `packages/desktop-tauri/src-tauri/target/release/bundle/dmg/AgentDeck_${version}_aarch64.dmg`,
+  },
 ];
 
-const artifacts = expectedArtifactPaths.map((artifactPath) => ({
-  path: artifactPath,
-  exists: existsSync(resolve(repoRoot, artifactPath)),
+const artifacts = expectedArtifacts.map((artifact) => ({
+  ...artifact,
+  exists: existsSync(resolve(repoRoot, artifact.path)),
 }));
 
 const present = artifacts.filter((artifact) => artifact.exists).length;

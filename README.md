@@ -159,6 +159,8 @@ pnpm check:distribution
 
 默认模式会输出 JSON 报告并保持非阻断，即使有缺失产物也会退出 0，适合本地巡检或记录当前分发状态。
 
+当前检查项会按根 `package.json` 的版本号生成真实产物路径，包括 Electron 的 `AgentDeck-${version}-arm64.dmg`、`AgentDeck-${version}-x64.dmg`、对应 ZIP、`release/mac/AgentDeck.app`，以及 Tauri 的 `AgentDeck_${version}_aarch64.dmg`。
+
 ```bash
 pnpm check:distribution -- --strict
 ```
