@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AcceptanceReport,
+  AcceptanceStatus,
   ChangeRecord,
   ConfigEntry,
   DiagnosticIssue,
@@ -35,6 +37,7 @@ import {
   listChanges,
   revealConfigValue,
   rollbackChange,
+  runChangeAcceptance,
 } from "./lib/api";
 
 interface SkillGroup {
@@ -773,6 +776,37 @@ function getChangeStatusClassName(status: ChangeRecord["status"]) {
   }
 }
 
+function getAcceptanceStatusLabel(status: AcceptanceStatus) {
+  const labels: Record<AcceptanceStatus, string> = {
+    passed: "验收通过",
+    warning: "需关注",
+    failed: "验收失败",
+    skipped: "已跳过",
+  };
+  return labels[status];
+}
+
+function getAcceptanceStatusTone(status: AcceptanceStatus) {
+  const tones: Record<AcceptanceStatus, "success" | "warning" | "danger" | "muted"> = {
+    passed: "success",
+    warning: "warning",
+    failed: "danger",
+    skipped: "muted",
+  };
+  return tones[status];
+}
+
+function getAcceptanceStatusClassName(status: AcceptanceStatus) {
+  const classNames: Record<ReturnType<typeof getAcceptanceStatusTone>, string> = {
+    success: "status-success",
+    warning: "status-secret",
+    danger: "status-failed",
+    muted: "status-plain",
+  };
+
+  return classNames[getAcceptanceStatusTone(status)];
+}
+
 function getIssueSeverityLabel(severity: DiagnosticIssue["severity"]) {
   switch (severity) {
     case "blocker":
@@ -1044,6 +1078,33 @@ function getConfigEntryId(entry: ConfigEntry) {
   return `${entry.originFile}:${entry.key}`;
 }
 
+function AcceptanceCheckList({ report }: { report: AcceptanceReport }) {
+  return (
+    <div className="acceptance-check-list">
+      {report.checks.map((check) => (
+        <div key={check.id} className="acceptance-check">
+          <div className="acceptance-check-main">
+            <div>
+              <strong>{check.title}</strong>
+              <p className="muted">{check.description}</p>
+            </div>
+            <span className={`status-pill ${getAcceptanceStatusClassName(check.status)}`}>
+              {getAcceptanceStatusLabel(check.status)}
+            </span>
+          </div>
+          {check.evidence.length > 0 ? (
+            <ul className="acceptance-evidence-list">
+              {check.evidence.map((evidence, index) => (
+                <li key={`${check.id}-evidence-${index}`}>{evidence}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 async function copyTextToClipboard(text: string) {
   if (
     typeof navigator !== "undefined" &&
@@ -1109,6 +1170,7 @@ export function App() {
   const [changesError, setChangesError] = useState<string | null>(null);
   const [latestMigrationChange, setLatestMigrationChange] = useState<ChangeRecord | null>(null);
   const [rollbackLoadingId, setRollbackLoadingId] = useState<string | null>(null);
+  const [acceptanceRerunChangeId, setAcceptanceRerunChangeId] = useState<string | null>(null);
   const [skills, setSkills] = useState<ExtensionItem[]>([]);
   const [mcps, setMcps] = useState<ExtensionItem[]>([]);
   const [plugins, setPlugins] = useState<ExtensionItem[]>([]);
@@ -2162,6 +2224,29 @@ export function App() {
       showToast("error", error instanceof Error ? error.message : "回滚失败。");
     } finally {
       setRollbackLoadingId(null);
+    }
+  };
+
+  const handleRerunAcceptance = async (changeId: string) => {
+    try {
+      setAcceptanceRerunChangeId(changeId);
+      setMigrationError(null);
+      const acceptance = await runChangeAcceptance(changeId);
+      setChanges((current) =>
+        current.map((item) =>
+          item.id === changeId && item.status === "completed" ? { ...item, acceptance } : item,
+        ),
+      );
+      setLatestMigrationChange((current) =>
+        current?.id === changeId && current.status === "completed" ? { ...current, acceptance } : current,
+      );
+      showToast("success", `已重新验收 ${changeId}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "重新验收失败。";
+      setMigrationError(message);
+      showToast("error", message);
+    } finally {
+      setAcceptanceRerunChangeId(null);
     }
   };
 
@@ -3285,6 +3370,30 @@ export function App() {
                             <span>{latestMigrationChange.backupFiles.length}</span>
                           </div>
                         </div>
+                        {latestMigrationChange.acceptance ? (
+                          <div className="acceptance-panel">
+                            <div className="acceptance-panel-header">
+                              <div>
+                                <strong>迁移验收</strong>
+                                <span className="muted">生成于 {latestMigrationChange.acceptance.generatedAt}</span>
+                              </div>
+                              <span
+                                className={`status-pill ${getAcceptanceStatusClassName(
+                                  latestMigrationChange.acceptance.status,
+                                )}`}
+                              >
+                                {getAcceptanceStatusLabel(latestMigrationChange.acceptance.status)}
+                              </span>
+                            </div>
+                            <div className="acceptance-summary">
+                              <span>通过 {latestMigrationChange.acceptance.summary.passed}</span>
+                              <span>关注 {latestMigrationChange.acceptance.summary.warning}</span>
+                              <span>失败 {latestMigrationChange.acceptance.summary.failed}</span>
+                              <span>跳过 {latestMigrationChange.acceptance.summary.skipped}</span>
+                            </div>
+                            <AcceptanceCheckList report={latestMigrationChange.acceptance} />
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
                     {selectedMigrationHealthIssues.length > 0 ? (
@@ -3431,6 +3540,15 @@ export function App() {
                                   <span className={`status-pill ${getChangeStatusClassName(change.status)}`}>
                                     {getChangeStatusLabel(change.status)}
                                   </span>
+                                  {change.acceptance ? (
+                                    <span
+                                      className={`status-pill ${getAcceptanceStatusClassName(
+                                        change.acceptance.status,
+                                      )}`}
+                                    >
+                                      验收：{getAcceptanceStatusLabel(change.acceptance.status)}
+                                    </span>
+                                  ) : null}
                                 </div>
                                 <p className="muted">
                                   {change.sourcePlatform} → {change.targetPlatform} · {change.resources.length} 个资源 ·{" "}
@@ -3441,14 +3559,26 @@ export function App() {
                                 <span className="status-pill status-plain">{change.changedFiles.length} changed</span>
                                 <span className="status-pill status-plain">{change.backupFiles.length} backups</span>
                                 {change.status === "completed" ? (
-                                  <button
-                                    type="button"
-                                    className="ghost-action-btn"
-                                    disabled={rollbackLoadingId === change.id}
-                                    onClick={() => void rollbackMigrationChange(change.id)}
-                                  >
-                                    {rollbackLoadingId === change.id ? "回滚中..." : "回滚"}
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="ghost-action-btn"
+                                      disabled={
+                                        acceptanceRerunChangeId === change.id || rollbackLoadingId === change.id
+                                      }
+                                      onClick={() => void handleRerunAcceptance(change.id)}
+                                    >
+                                      {acceptanceRerunChangeId === change.id ? "验收中..." : "重新验收"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ghost-action-btn"
+                                      disabled={rollbackLoadingId === change.id}
+                                      onClick={() => void rollbackMigrationChange(change.id)}
+                                    >
+                                      {rollbackLoadingId === change.id ? "回滚中..." : "回滚"}
+                                    </button>
+                                  </>
                                 ) : null}
                               </div>
                             </div>

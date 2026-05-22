@@ -1311,6 +1311,90 @@ a {
   justify-content: flex-end;
 }
 
+.acceptance-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid rgba(136, 161, 188, 0.26);
+  border-radius: 12px;
+  background: rgba(247, 251, 255, 0.72);
+}
+
+.acceptance-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.acceptance-panel-header > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.acceptance-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: #405a78;
+}
+
+.acceptance-summary span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid rgba(136, 161, 188, 0.2);
+}
+
+.acceptance-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acceptance-check {
+  padding: 9px;
+  border: 1px solid rgba(136, 161, 188, 0.2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.acceptance-check-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.acceptance-check-main > div {
+  min-width: 0;
+}
+
+.acceptance-check-main strong {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.acceptance-check-main .muted {
+  margin: 2px 0 0;
+  line-height: 1.45;
+}
+
+.acceptance-evidence-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: #3e5673;
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
 .group-block {
   display: flex;
   flex-direction: column;
@@ -1836,6 +1920,12 @@ a {
 
   .change-history-actions {
     justify-content: flex-start;
+  }
+
+  .acceptance-panel-header,
+  .acceptance-check-main {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .graph-focus-layout {
