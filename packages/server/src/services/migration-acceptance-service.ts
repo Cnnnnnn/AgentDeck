@@ -63,14 +63,10 @@ function findResource(
   resource: ChangeResource,
 ): ExtensionItem | undefined {
   const items = resource.kind === "mcp" ? snapshot.mcps : snapshot.skills;
-  const candidates = [resource.id, resource.name].filter(
-    (value): value is string => Boolean(value),
-  );
 
   return items.find((item) =>
-    candidates.some(
-      (candidate) => item.id === candidate || item.name === candidate,
-    ),
+    item.id === resource.id
+    || (resource.name !== undefined && item.name === resource.name),
   );
 }
 

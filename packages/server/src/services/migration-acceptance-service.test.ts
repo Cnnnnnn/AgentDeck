@@ -248,6 +248,58 @@ describe("MigrationAcceptanceService", () => {
     });
   });
 
+  it("does not detect a skill when the record id only matches the target name", async () => {
+    const snapshot = createSnapshot({
+      skills: [
+        createSkill({
+          id: "target-demo-skill",
+          name: "source-demo-skill",
+        }),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([{ kind: "skill", id: "source-demo-skill" }]),
+    );
+
+    expect(report.status).toBe("failed");
+    expect(report.checks).toHaveLength(1);
+    expect(findCheck(report.checks, "target_resource_detected")).toMatchObject({
+      status: "failed",
+    });
+  });
+
+  it("does not detect an MCP when the record name only matches the target id", async () => {
+    const snapshot = createSnapshot({
+      mcps: [
+        createMcp({
+          id: "target-search-mcp",
+          name: "Target Search MCP",
+          configHints: [],
+          configRequirements: [],
+        }),
+      ],
+    });
+    const { service } = createService(snapshot);
+
+    const report = await service.runAcceptance(
+      createRecord([
+        {
+          kind: "mcp",
+          id: "source-search-mcp",
+          name: "target-search-mcp",
+        },
+      ]),
+    );
+
+    expect(report.status).toBe("failed");
+    expect(report.checks).toHaveLength(1);
+    expect(findCheck(report.checks, "target_resource_detected")).toMatchObject({
+      status: "failed",
+    });
+  });
+
   it("fails when a migrated resource is missing from the target snapshot", async () => {
     const { service } = createService(createSnapshot());
 
